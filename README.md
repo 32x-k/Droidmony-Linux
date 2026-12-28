@@ -30,23 +30,6 @@ Droidmony starts HUAWEI's own HarmonyOS 7 on your Android phone. Its programs ru
 - **Change what is inside.** Edit the model and serial number, open a root shell, read the logs, or start HUAWEI's own recovery.
 - **Three-finger menu.** Swipe down for the on-screen PC keyboard, the performance overlay and power options. A button on the screen can open it too.
 
-## How it works
-
-Each HarmonyOS process is an ordinary Linux process inside the app. What Android's kernel lacks, and the system calls an app may not make, are handled by Droidmony's runtime.
-
-Graphics go to the phone's GPU through Mesa's Turnip driver, with a layer added for HarmonyOS. Drivers of Droidmony's own connect the display, touch, sound, video, cameras, Wi-Fi and SIM to Android.
-
-More in [docs/how-it-works.md](docs/how-it-works.md).
-
-## Getting started
-
-1. Download the APK from the [releases](https://github.com/NarYuki/Droidmony/releases/latest) and install it, or [build it yourself](docs/building.md).
-2. Open Droidmony and lift the limits on battery and processes in its setup. HarmonyOS runs more than 100 processes.
-3. Create a container. The app downloads the firmware from HUAWEI's server (7 GB, or 12 GB for the desktop), or takes an update package you already have.
-4. Start it, and go through the setup guide.
-
-Android 12 and Linux 4.19 or newer are needed. Making a container needs 13 GB of free storage, or 22 GB for the desktop.
-
 ## Not supported yet
 
 These are the next things to work on, in no fixed order. Help is welcome.
@@ -63,6 +46,23 @@ These are the next things to work on, in no fixed order. Help is welcome.
 - **HDR.** It can be switched on, but is still on trial.
 - **Several containers running at once.** You can keep many, but only one runs at a time.
 - **Other models.** Only the firmware of the Pura 70 Pro+ and the MateBook Pro has been tried.
+
+## How it works
+
+Each HarmonyOS process is an ordinary Linux process inside the app. What Android's kernel lacks, and the system calls an app may not make, are handled by Droidmony's runtime.
+
+Graphics go to the phone's GPU through Mesa's Turnip driver, with a layer added for HarmonyOS. Drivers of Droidmony's own connect the display, touch, sound, video, cameras, Wi-Fi and SIM to Android.
+
+More in [docs/how-it-works.md](docs/how-it-works.md).
+
+## Getting started
+
+1. Download the APK from the [releases](https://github.com/NarYuki/Droidmony/releases/latest) and install it, or [build it yourself](docs/building.md).
+2. Open Droidmony and lift the limits on battery and processes in its setup. HarmonyOS runs more than 100 processes.
+3. Create a container. The app downloads the firmware from HUAWEI's server (7 GB, or 12 GB for the desktop), or takes an update package you already have.
+4. Start it, and go through the setup guide.
+
+Android 12 and Linux 4.19 or newer are needed. Making a container needs 13 GB of free storage, or 22 GB for the desktop.
 
 ## Taking part
 

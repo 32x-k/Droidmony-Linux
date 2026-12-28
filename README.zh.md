@@ -30,23 +30,6 @@ Droidmony可以在Android手机上启动HUAWEI原版的HarmonyOS 7。程序直�
 - **编辑系统。** 可以更改型号和序列号，打开root Shell、日志以及HUAWEI原装的恢复模式。
 - **三指菜单。** 从屏幕顶部向下滑动，可以打开电脑布局的键盘、性能显示和电源菜单。也可以改用屏幕上的按钮打开。
 
-## 工作原理
-
-HarmonyOS的每个进程都作为应用内的普通Linux进程运行。Android内核没有的功能，以及应用无权使用的系统调用，都由Droidmony的运行时代为处理。
-
-图形部分使用Mesa的Turnip驱动，加上为HarmonyOS编写的适配层，交给手机的GPU绘制。画面、触摸、声音、视频、相机、Wi-Fi和SIM卡通过专用驱动与Android连接。
-
-详情请参阅[docs/how-it-works.md](docs/how-it-works.md)（英文）。
-
-## 开始使用
-
-1. 从[发布页面](https://github.com/NarYuki/Droidmony/releases/latest)下载APK并安装，也可以[自行构建](docs/building.zh.md)。
-2. 打开Droidmony，在初次设置中解除电池和进程数的限制。HarmonyOS会使用100多个进程。
-3. 创建容器。应用会从HUAWEI的服务器下载固件（7 GB，桌面版为12 GB），也可以使用已有的更新包。
-4. 启动容器，完成初始设置。
-
-需要Android 12或更高版本，以及4.19或更高版本的内核。创建容器需要13 GB可用空间，桌面版需要22 GB。
-
 ## 尚未支持
 
 以下是接下来想要实现的内容，没有固定的先后顺序，也欢迎参与。
@@ -63,6 +46,23 @@ HarmonyOS的每个进程都作为应用内的普通Linux进程运行。Android�
 - **HDR。** 可以开启，但仍在试验阶段。
 - **同时运行多个容器。** 可以创建多个容器，但同一时间只能运行一个。
 - **其他机型的固件。** 目前只测试过Pura 70 Pro+和MateBook Pro。
+
+## 工作原理
+
+HarmonyOS的每个进程都作为应用内的普通Linux进程运行。Android内核没有的功能，以及应用无权使用的系统调用，都由Droidmony的运行时代为处理。
+
+图形部分使用Mesa的Turnip驱动，加上为HarmonyOS编写的适配层，交给手机的GPU绘制。画面、触摸、声音、视频、相机、Wi-Fi和SIM卡通过专用驱动与Android连接。
+
+详情请参阅[docs/how-it-works.md](docs/how-it-works.md)（英文）。
+
+## 开始使用
+
+1. 从[发布页面](https://github.com/NarYuki/Droidmony/releases/latest)下载APK并安装，也可以[自行构建](docs/building.zh.md)。
+2. 打开Droidmony，在初次设置中解除电池和进程数的限制。HarmonyOS会使用100多个进程。
+3. 创建容器。应用会从HUAWEI的服务器下载固件（7 GB，桌面版为12 GB），也可以使用已有的更新包。
+4. 启动容器，完成初始设置。
+
+需要Android 12或更高版本，以及4.19或更高版本的内核。创建容器需要13 GB可用空间，桌面版需要22 GB。
 
 ## 参与项目
 
