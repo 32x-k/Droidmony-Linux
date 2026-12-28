@@ -11,9 +11,9 @@ import java.util.*;
  * Holding volume up while HarmonyOS starts, "hdc shell reboot updater" and Droidmony's own page lead here, too.
  */
 class Recovery {
-  final Main m; final File root; final droidmony.Tongue say; final java.util.concurrent.SynchronousQueue<Integer> answer = new java.util.concurrent.SynchronousQueue<>(); LinearLayout view; volatile boolean open; int at; final List<TextView> rows = new ArrayList<>();
-  Recovery(Main m, File root) { this.m = m; this.root = root; say = Store.tongue(m); }
-  String t(String en, String ja, String zh) { return say.invoke(en, ja, zh); }
+  final Main m; final File root; final Say say; final java.util.concurrent.SynchronousQueue<Integer> answer = new java.util.concurrent.SynchronousQueue<>(); LinearLayout view; volatile boolean open; int at; final List<TextView> rows = new ArrayList<>();
+  Recovery(Main m, File root) { this.m = m; this.root = root; say = Store.say(m); }
+  String t(int id, Object... x) { return say.invoke(id, x); }
 
   File misc() { return new File(root, "dev/msh/misc"); }
   /** The file has to be there before the start: HarmonyOS writes only into what exists. */
@@ -46,16 +46,16 @@ class Recovery {
 
   static final int START = 0, WIPE = 1, DEVELOPER = 2, OFF = 3;
   /** Shows the menu and waits. The answer is START or OFF; everything else is done here. */
-  int menu(java.util.function.BooleanSupplier mine) throws InterruptedException { String said = ""; try { for (;;) { boolean dev = new File(root, ".fake/proc/dsmm/developer").exists(); String below = said; List<Integer> ids = new ArrayList<>(List.of(START, WIPE)); if (dev) ids.add(DEVELOPER); ids.add(OFF); Integer a = ask(mine, below, ids, i -> i == START ? t("Restart HarmonyOS", "HarmonyOSを再起動", "重启HarmonyOS") : i == WIPE ? t("Factory reset", "データを消去して初期化", "清除数据并恢复出厂设置") : i == DEVELOPER ? t("Turn developer options off", "開発者オプションをオフにする", "关闭开发者选项") : t("Switch off", "電源を切る", "关机"));
-        if (a == null) return OFF; if (a == START || a == OFF) return a; if (a == DEVELOPER) { new File(root, ".fake/proc/dsmm/developer").delete(); said = t("Developer options are off.", "開発者オプションをオフにしました。", "已关闭开发者选项。"); continue; }
-        Integer sure = ask(mine, t("All apps, accounts, photos and files in the container will be deleted. This cannot be undone. Android's data is not touched.", "コンテナ内のアプリ、アカウント、写真、ファイルをすべて消去します。元に戻せません。Android側のデータには触れません。", "容器内的所有应用、账号、照片和文件都会被清除，无法恢复。Android本身的数据不受影响。"), List.of(0, 1), i -> i == 0 ? t("Cancel", "キャンセル", "取消") : t("Delete everything", "すべて消去する", "全部清除")); if (sure == null) return OFF; if (sure != 1) { said = ""; continue; }
-        busy(); try { wipe(); said = t("Done. HarmonyOS starts like a new device.", "初期化が完了しました。次の起動は初期設定から始まります。", "已恢复出厂设置。下次启动将从初始设置开始。"); } catch (IOException e) { said = t("That did not work: ", "初期化できませんでした: ", "恢复出厂设置失败： ") + e.getMessage(); } } } finally { close(); } }
-  void busy() { show(t("Deleting…", "消去しています…", "正在清除…"), List.of(), i -> ""); }
+  int menu(java.util.function.BooleanSupplier mine) throws InterruptedException { String said = ""; try { for (;;) { boolean dev = new File(root, ".fake/proc/dsmm/developer").exists(); String below = said; List<Integer> ids = new ArrayList<>(List.of(START, WIPE)); if (dev) ids.add(DEVELOPER); ids.add(OFF); Integer a = ask(mine, below, ids, i -> i == START ? t(R.string.restart_harmonyos) : i == WIPE ? t(R.string.factory_reset) : i == DEVELOPER ? t(R.string.turn_developer_options_off) : t(R.string.switch_off_recovery));
+        if (a == null) return OFF; if (a == START || a == OFF) return a; if (a == DEVELOPER) { new File(root, ".fake/proc/dsmm/developer").delete(); said = t(R.string.developer_options_are_off); continue; }
+        Integer sure = ask(mine, t(R.string.all_apps_accounts_photos_and), List.of(0, 1), i -> i == 0 ? t(R.string.cancel) : t(R.string.delete_everything)); if (sure == null) return OFF; if (sure != 1) { said = ""; continue; }
+        busy(); try { wipe(); said = t(R.string.done_harmonyos_starts_like_a); } catch (IOException e) { said = t(R.string.that_did_not_work, e.getMessage()); } } } finally { close(); } }
+  void busy() { show(t(R.string.deleting_recovery), List.of(), i -> ""); }
   private Integer ask(java.util.function.BooleanSupplier mine, String below, List<Integer> ids, java.util.function.IntFunction<String> name) throws InterruptedException { show(below, ids, name); for (;;) { Integer a = answer.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS); if (a != null) return a; if (!mine.getAsBoolean()) return null; } }
 
   int px(float dp) { return Math.round(dp * m.getResources().getDisplayMetrics().density); }
   private void show(String below, List<Integer> ids, java.util.function.IntFunction<String> name) { open = true; m.h.post(() -> { gone(); rows.clear(); at = 0; LinearLayout l = new LinearLayout(m); l.setOrientation(LinearLayout.VERTICAL); l.setGravity(Gravity.CENTER); l.setBackgroundColor(0xff000000); l.setClickable(true); l.setPadding(px(32), px(24), px(32), px(24));
-      TextView h = new TextView(m); h.setText(t("Droidmony recovery", "Droidmony リカバリー", "Droidmony 恢复模式")); h.setTextColor(-1); h.setTextSize(24); h.setGravity(Gravity.CENTER); l.addView(h); TextView s = new TextView(m); s.setText(below.isEmpty() ? m.conf.get("name") : below); s.setTextColor(0xffb0b0b0); s.setTextSize(14); s.setGravity(Gravity.CENTER); s.setPadding(0, px(10), 0, px(22)); LinearLayout.LayoutParams w = new LinearLayout.LayoutParams(-2, -2); l.addView(s, w); s.setMaxWidth(px(420));
+      TextView h = new TextView(m); h.setText(t(R.string.droidmony_recovery)); h.setTextColor(-1); h.setTextSize(24); h.setGravity(Gravity.CENTER); l.addView(h); TextView s = new TextView(m); s.setText(below.isEmpty() ? m.conf.get("name") : below); s.setTextColor(0xffb0b0b0); s.setTextSize(14); s.setGravity(Gravity.CENTER); s.setPadding(0, px(10), 0, px(22)); LinearLayout.LayoutParams w = new LinearLayout.LayoutParams(-2, -2); l.addView(s, w); s.setMaxWidth(px(420));
       for (int i : ids) { TextView b = new TextView(m); b.setText(name.apply(i)); b.setTextColor(-1); b.setTextSize(17); b.setGravity(Gravity.CENTER); b.setPadding(px(16), px(12), px(16), px(12)); b.setOnClickListener(x -> pick(i)); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(px(300), -2); p.topMargin = px(10); l.addView(b, p); b.setTag(i); rows.add(b); } look(); view = l; m.addContentView(l, new ViewGroup.LayoutParams(-1, -1)); }); }
   private void look() { for (int i = 0; i < rows.size(); i++) { GradientDrawable g = new GradientDrawable(); g.setCornerRadius(px(24)); g.setColor(i == at ? 0xff0a59f7 : 0xff2a2a2c); rows.get(i).setBackground(g); } }
   private void pick(int i) { new Thread(() -> { try { answer.offer(i, 1, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { } }).start(); }

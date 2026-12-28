@@ -47,7 +47,7 @@ object Upgrade {
     class Newer(val app: String) : IOException("made for a newer Droidmony: $app")
 
     /** What an upgrade is at, for the page that shows it; `share` of the time it takes. */
-    enum class Part(val en: String, val ja: String, val zh: String, val share: Float) { CONVERT("Converting the container", "コンテナの形式を変換しています", "正在转换容器格式", .05f), KEEP("Keeping the firmware's originals", "元のファイルを保管しています", "正在保存原文件", .1f), FILES("Replacing system files", "システムファイルを入れ替えています", "正在替换系统文件", .6f), LIBRARY("Adapting HarmonyOS' libraries", "HarmonyOSのライブラリを調整しています", "正在调整HarmonyOS的库", .15f), RECOVERY("Replacing the recovery's files", "リカバリーのファイルを入れ替えています", "正在替换恢复模式的文件", .1f);
+    enum class Part(val share: Float) { CONVERT(.05f), KEEP(.1f), FILES(.6f), LIBRARY(.15f), RECOVERY(.1f);
         fun whole(done: Int, of: Int) = entries.take(ordinal).sumOf { it.share.toDouble() }.toFloat() + share * (if (of > 0) done.toFloat() / of else 0f) }
     fun interface Ear { fun at(part: Part, done: Int, of: Int) }
 

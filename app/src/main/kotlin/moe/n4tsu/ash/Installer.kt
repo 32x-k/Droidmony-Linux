@@ -28,7 +28,7 @@ class Job(val title: String, val device: String?, val steps: List<String>, priva
 /** Where a new container's system comes from: HUAWEI's server, or a package the user has. */
 class Firm(val name: String, val url: String? = null, val uri: Uri? = null, val pack: Pack? = null) {
     fun source(c: Context, stop: () -> Boolean, waiting: (Boolean) -> Unit): Source = if (url != null) NetSource(url, stop, waiting) else {
-        val f = c.contentResolver.openFileDescriptor(uri!!, "r") ?: throw IOException(name); try { FileSource(android.os.ParcelFileDescriptor.AutoCloseInputStream(f).channel) } catch (e: IOException) { throw IOException(Store.tongue(c)("The zip cannot be read directly from where it is. Save it to Android's internal storage first", "選んだ場所のzipは直接読めません。Androidの内部ストレージに保存してから選んでください", "无法直接读取该位置的zip文件。请先保存到Android的内部存储空间，再重新选择")) } }
+        val f = c.contentResolver.openFileDescriptor(uri!!, "r") ?: throw IOException(name); try { FileSource(android.os.ParcelFileDescriptor.AutoCloseInputStream(f).channel) } catch (e: IOException) { throw IOException(Store.say(c)(R.string.the_zip_cannot_be_read)) } }
 }
 
 /** Makes, copies and removes devices, and installs apps. One thing at a time, on a thread of its own. */
@@ -69,12 +69,12 @@ object Installer {
      * A new container out of an update package. The package is read once from front to back, from the server or the file, and never stored: each image lies on the phone only until its files are taken out,
      * and while that happens the next one already comes in.
      */
-    fun install(c: Context, from: Firm, name: String, kind: String, say: Tongue): Job {
+    fun install(c: Context, from: Firm, name: String, kind: String, say: Say): Job {
         val id = Fleet.fresh(Store.all(c).map { it.id } + jobs.filter { it.running }.mapNotNull { it.device } + (c.filesDir.list()?.toList() ?: emptyList())); val part = File(c.filesDir, "part.$id"); val net = from.url != null
-        val j = Job(name, id, say(listOf("Check the firmware", if (net) "Download and unpack" else "Unpack", "Unpack the rest", "Adapt it to the phone", "Make the security chip", "Finish"), listOf("ファームウェアを確認", if (net) "ダウンロードと展開" else "展開", "残りのファイルを展開", "Android用に調整", "セキュリティチップを作る", "コンテナを登録"), listOf("检查固件", if (net) "下载并解压" else "解压", "解压其余文件", "适配Android", "生成安全芯片", "登记容器")), if (net) listOf(1f, 90f, 5f, 2f, 1f, 1f) else listOf(1f, 80f, 15f, 2f, 1f, 1f), kind == "pc")
+        val j = Job(name, id, listOf(say(R.string.check_the_firmware), if (net) say(R.string.download_and_unpack) else say(R.string.unpack), say(R.string.unpack_the_rest), say(R.string.adapt_it_to_the_phone), say(R.string.make_the_security_chip), say(R.string.finish)), if (net) listOf(1f, 90f, 5f, 2f, 1f, 1f) else listOf(1f, 80f, 15f, 2f, 1f, 1f), kind == "pc")
         j.again = { install(c, from, name, kind, say) }; val hands = java.util.concurrent.Executors.newSingleThreadExecutor()
         return go(j, { hands.shutdownNow(); hands.awaitTermination(60, TimeUnit.SECONDS); if (part.exists()) wipe(part) }) {
-            at(0); val s = from.source(c, { stop }) { w -> main.post { waiting = w } }; val pack = Firmware.look(s); val need = Firmware.room(pack.offer?.kind ?: kind).first; if (free(c) < need) throw IOException((say("Not enough space. Needed: ", "空き容量が足りません。必要: ", "可用空间不足。需要：")) + Meter.size(need))
+            at(0); val s = from.source(c, { stop }) { w -> main.post { waiting = w } }; val pack = Firmware.look(s); val need = Firmware.room(pack.offer?.kind ?: kind).first; if (free(c) < need) throw IOException(say(R.string.not_enough_space_needed, Meter.size(need)))
             val root = File(part, "root"); if (!root.mkdirs()) throw IOException("$root"); var now: java.util.concurrent.Future<*>? = null; var what = ""
             fun take(n: String, f: File) { if (stop) throw Stopped(); if (n.startsWith("updater")) Firmware.ramdisk(f, File(part, "recovery").also { it.mkdirs() })
                 else { val all = n == "system"; val e = android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { Image.unpack(it.fd, if (all) "system" else "", if (all) "" else "/$n", root.path, "/sys_prod/variant/region_comm/china/ai_model/llm", object : Image.Ear { override fun at(bytes: Long, name: String): Boolean { what = "$n  ${Meter.size(bytes)}"; return !stop } }) }; if (stop) throw Stopped(); if (e.isNotEmpty()) throw IOException("$n: $e") }; if (!f.delete()) throw IOException("$f"); what = "" }
@@ -93,13 +93,13 @@ object Installer {
      * A new device. The system files are the ones of `from`, through links; what is changed for each device is copied. Without `data` it starts with the setup guide and gets a security chip of its own;
      * with `data` it is a copy of `from` as it is now, and then the copy of the chip's secrets has to go with it: they open what is stored there.
      */
-    fun create(c: Context, from: Device, name: String, data: Boolean, say: Tongue): Job {
+    fun create(c: Context, from: Device, name: String, data: Boolean, say: Say): Job {
         val all = Store.all(c); val id = Fleet.fresh(all.map { it.id } + (c.filesDir.list()?.toList() ?: emptyList())); val base = all.first { it.id == (from.base ?: from.id) }; val part = File(c.filesDir, "part.$id")
-        val j = Job(name, id, say(listOf("Check", "Link the system", "Prepare its own files", if (data) "Copy apps and data" else "Make the security chip", "Finish"), listOf("確認", "システムファイルを共有", "設定ファイルを用意", if (data) "アプリとデータを複製" else "セキュリティチップを作る", "コンテナを登録"), listOf("检查", "共享系统文件", "准备配置文件", if (data) "复制应用和数据" else "生成安全芯片", "登记容器")))
+        val j = Job(name, id, listOf(say(R.string.check), say(R.string.link_the_system), say(R.string.prepare_its_own_files), if (data) say(R.string.copy_apps_and_data) else say(R.string.make_the_security_chip), say(R.string.finish)))
         return go(j, { if (part.exists()) wipe(part) }) {
-            at(0); val source = Store.folder(c, base.id); val mine = Store.folder(c, from.id); if (!File(source, "root/system/bin/init").exists()) throw IOException(say("The system to build on is missing", "元になるシステムがありません", "找不到源系统"))
-            if (data && Store.running().containsKey(from.id)) throw IOException(say("Switch the device off first", "複製するコンテナを先に終了してください", "请先关闭要复制的容器"))
-            val need = (if (data) size(c, File(mine, "root/data")) else 0L) + (400L shl 20); if (free(c) < need) throw IOException((say("Not enough space. Needed: ", "空き容量が足りません。必要: ", "可用空间不足。需要：")) + Meter.size(need))
+            at(0); val source = Store.folder(c, base.id); val mine = Store.folder(c, from.id); if (!File(source, "root/system/bin/init").exists()) throw IOException(say(R.string.the_system_to_build_on))
+            if (data && Store.running().containsKey(from.id)) throw IOException(say(R.string.switch_the_device_off_first))
+            val need = (if (data) size(c, File(mine, "root/data")) else 0L) + (400L shl 20); if (free(c) < need) throw IOException(say(R.string.not_enough_space_needed, Meter.size(need)))
             val root = File(part, "root"); if (!root.mkdirs()) throw IOException("$root"); Os.symlink(File(source, "root").path, File(part, "base").path)
             at(1); val copies = ArrayList<String>(); var links = 0
             fun lay(path: String) { val dir = File(source, if (path.isEmpty()) "root" else "root/$path"); val to = if (path.isEmpty()) root else File(root, path); if (path.isNotEmpty() && !to.isDirectory && !to.mkdirs()) throw IOException("$to")
@@ -122,30 +122,30 @@ object Installer {
     }
 
     /** Takes a device away, all of it. The page has asked before; a device others are built on, and the two old ones, stay. */
-    fun remove(c: Context, d: Device, say: Tongue): Job { val id = d.id
-        return go(Job(d.name, null, listOf(say("Deleting", "削除中", "正在删除")))) { if (Fleet.users(id, Store.all(c)).isNotEmpty()) throw IOException(say("Other containers use this system", "ほかのコンテナがこのシステムを使っています", "其他容器正在使用此系统")); if (Store.running().containsKey(id)) throw IOException(say("Switch it off first", "先に終了してください", "请先关闭它"))
+    fun remove(c: Context, d: Device, say: Say): Job { val id = d.id
+        return go(Job(d.name, null, listOf(say(R.string.deleting)))) { if (Fleet.users(id, Store.all(c)).isNotEmpty()) throw IOException(say(R.string.other_containers_use_this_system)); if (Store.running().containsKey(id)) throw IOException(say(R.string.switch_it_off_first))
             at(0, d.name); val gone = File(c.filesDir, "gone.$id." + System.currentTimeMillis()); if (!Store.folder(c, id).renameTo(gone)) throw IOException(id); Store.confFile(c, id).delete(); Store.parameters(c, id).delete(); Store.picture(c, id).delete(); Tree(c, id).forget(); wipe(gone) } }
 
     // ---- apps ----
     fun name(c: Context, u: Uri): String = try { c.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } } catch (e: Exception) { null } ?: u.lastPathSegment ?: "app.hap"
 
     /** HAP and HSP files, or an .app package, which is a zip of them. Installed by HarmonyOS' own bundle manager. What nobody has signed, or somebody HarmonyOS does not know, is signed here before. */
-    fun hap(c: Context, id: String, files: List<Uri>, say: Tongue): Job {
+    fun hap(c: Context, id: String, files: List<Uri>, say: Say): Job {
         val names = files.map { name(c, it) }; val dir = File(Store.root(c, id), "data/local/tmp/droidmony-" + System.currentTimeMillis().toString(36))
-        return go(Job(names.joinToString(), id, say(listOf("Hand over the files", "Check the signature", "HarmonyOS installs", "Tidy up"), listOf("ファイルを渡す", "署名を確認", "HarmonyOSがインストール中", "一時ファイルを削除"), listOf("传送文件", "检查签名", "HarmonyOS正在安装", "删除临时文件"))), { if (dir.exists()) wipe(dir) }) {
-            at(0); if (!Store.running().containsKey(id)) throw IOException(say("Start HarmonyOS first", "HarmonyOSを起動してください", "请先启动HarmonyOS")); if (!dir.mkdirs()) throw IOException("$dir"); Os.chmod(dir.path, 511); var n = 0
+        return go(Job(names.joinToString(), id, listOf(say(R.string.hand_over_the_files), say(R.string.check_the_signature), say(R.string.harmonyos_installs), say(R.string.tidy_up))), { if (dir.exists()) wipe(dir) }) {
+            at(0); if (!Store.running().containsKey(id)) throw IOException(say(R.string.start_harmonyos_first)); if (!dir.mkdirs()) throw IOException("$dir"); Os.chmod(dir.path, 511); var n = 0
             fun put(i: java.io.InputStream, as_: String) { val f = File(dir, "${n++}-" + as_.substringAfterLast('/').filter { it.isLetterOrDigit() || it in "._-" }.takeLast(80)); f.outputStream().use { o -> val b = ByteArray(1 shl 16); var all = 0L; while (true) { val k = i.read(b); if (k < 0) break; o.write(b, 0, k); all += k; if (all and 0xfffff < b.size) on(null, "${f.name}  ${Meter.size(all)}") } }; Os.chmod(f.path, 420) }
             files.forEachIndexed { k, u -> (c.contentResolver.openInputStream(u) ?: throw IOException(names[k])).use { i ->
                 if (names[k].endsWith(".app", true)) ZipInputStream(i.buffered()).use { z -> while (true) { val e = z.nextEntry ?: break; if (!e.isDirectory && (e.name.endsWith(".hap", true) || e.name.endsWith(".hsp", true))) put(z, e.name) } } else put(i, names[k].let { if (it.endsWith(".hap", true) || it.endsWith(".hsp", true)) it else "$it.hap" }) } }
-            if (n == 0) throw IOException(say("No HAP inside", "中にHAPがありません", "其中没有HAP"))
+            if (n == 0) throw IOException(say(R.string.no_hap_inside))
             val path = "/data/local/tmp/${dir.name}"; val key = keys(c); val known = Signer.trusted(security(c, id), key)
-            fun sign() { if (!known) throw IOException(say("Packages without a signature need HarmonyOS to be started once more", "未署名のHAPを入れるには、HarmonyOSを一度終了して起動し直してください", "要安装未签名的HAP，请先关闭HarmonyOS，再重新启动")); val all = dir.listFiles()!!.sortedBy { it.name }; val may = all.groupBy({ Signer.about(it).bundle }, { Signer.about(it).permissions }).mapValues { it.value.flatten().distinct() }
+            fun sign() { if (!known) throw IOException(say(R.string.packages_without_a_signature_need)); val all = dir.listFiles()!!.sortedBy { it.name }; val may = all.groupBy({ Signer.about(it).bundle }, { Signer.about(it).permissions }).mapValues { it.value.flatten().distinct() }
                 all.forEachIndexed { k, f -> val t = File(dir, f.name + ".new"); Signer.hap(f, t, key, may[Signer.about(f).bundle]!!) { on((k + it) / all.size, f.name) }; Os.chmod(t.path, 420); if (!t.renameTo(f)) throw IOException("$f") } }
             fun install(): String { at(2, "bm install"); val one = dir.listFiles()!!; val a = Store.shell(c, id, "bm install -r -p " + Store.quote(if (one.size == 1) "$path/${one[0].name}" else path), 300); main.post { log.addAll(a.text.lines()) }; return a.text.ifBlank { "bm: ${a.code}" } }
             at(1); var own = dir.listFiles()!!.any { !Signer.signed(it) }; if (own) sign(); var a = install()
             // signed, but by somebody (or for some device) this HarmonyOS does not accept: the same again with the phone's own key
             if (!own && "successfully" !in a && untrusted.containsMatchIn(a)) { own = true; at(1); sign(); a = install() }
-            at(3); wipe(dir); if ("successfully" !in a) throw IOException((if (other.containsMatchIn(a)) (say("The same app is there with another signature: uninstall it first. ", "別の署名の同じアプリが入っています。先にアンインストールしてください。", "已安装签名不同的同一应用。请先卸载。")) else "") + a.lines().joinToString(" ").take(400))
+            at(3); wipe(dir); if ("successfully" !in a) throw IOException((if (other.containsMatchIn(a)) say(R.string.the_same_app_is_there) + " " else "") + a.lines().joinToString(" ").take(400))
         }
     }
     private val untrusted = Regex("signature|not trusted|pkcs7|provision|unauthorized|certificate|95682(5[7-9]|6[0-6])|956832[0-9]", RegexOption.IGNORE_CASE); private val other = Regex("9568332|sign info inconsistent", RegexOption.IGNORE_CASE)
@@ -163,20 +163,18 @@ object Installer {
     /** How far an upgrade is: the container (this one, or the one it is built on), the part, files done and in all, the whole from 0 to 1. */
     fun interface Eye { fun see(name: String, part: Upgrade.Part, done: Int, of: Int, whole: Float) }
     /** What went wrong, in words, out of what the system said (Record.FAILED keeps that). */
-    fun cause(m: String, say: Tongue) = when { "ENOSPC" in m || "No space" in m -> say("Android has too little free space. Make room for at least 200 MB, then try again.", "Androidの空き容量が足りません。200 MB以上の空きを作ってから、もう一度試してください。", "Android的可用空间不足。请先释放至少200 MB空间，然后重试。")
-        "ENOENT" in m || "NoSuchFile" in m -> say("A file the container needs is missing.", "コンテナに必要なファイルが見つかりません。", "找不到容器所需的文件。"); "cut off" in m || "ZipException" in m || "gzip" in m -> say("The files Droidmony brings cannot be read. Install Droidmony again.", "Droidmonyに含まれる更新用のファイルを読み込めません。Droidmonyをインストールし直してください。", "无法读取Droidmony自带的更新文件。请重新安装Droidmony。"); else -> say("An error came up during the upgrade.", "更新の途中でエラーが発生しました。", "更新过程中发生错误。") }
+    fun cause(m: String, say: Say) = when { "ENOSPC" in m || "No space" in m -> say(R.string.android_has_too_little_free)
+        "ENOENT" in m || "NoSuchFile" in m -> say(R.string.a_file_the_container_needs); "cut off" in m || "ZipException" in m || "gzip" in m -> say(R.string.the_files_droidmony_brings_cannot); else -> say(R.string.an_error_came_up_during) }
     fun plain(c: Context, m: String) = m.replace(c.filesDir.path + "/", "")
     /** Before HarmonyOS starts: the container becomes what this app expects, first the one it is built on; and HarmonyOS learns whose apps it takes. Gives what is to be told if it must not start. */
-    @JvmStatic fun before(c: Context, id: String, conf: Settings, eye: Eye): Refusal? { val say = Store.tongue(c); val app = version(c)
+    @JvmStatic fun before(c: Context, id: String, conf: Settings, eye: Eye): Refusal? { val say = Store.say(c); val app = version(c)
         try { val all = listOfNotNull(conf[Settings.BASE].ifEmpty { null }, id).filter { Upgrade.due(Record.read(Store.folder(c, it)), parts(c)) }
             all.forEachIndexed { k, x -> val dir = Store.folder(c, x); val name = Store.conf(c, x)[Settings.NAME].ifEmpty { x }; if (free(c) < 200L shl 20) throw IOException("No space left")
                 Upgrade.run(Upgrade.Box(dir, conf[Settings.KIND], Store.confFile(c, x)), File(c.filesDir, "devices/$x.backup"), app, parts(c), System.currentTimeMillis(), ear = { p, n, of -> eye.see(name, p, n, of, (k + p.whole(n, of)) / all.size) }) { archive(c) }; android.util.Log.i("msh", "$x upgraded") }
         } catch (e: Upgrade.Newer) { val a = e.app.substringBefore(' '); val b = app.substringBefore(' ')
-            return say(Refusal("Droidmony needs an update", "This container was used with Droidmony $a. The Droidmony installed now, $b, cannot start it.\n\nUpdate Droidmony to $a or later, then start it again.", null, null, false), Refusal("Droidmonyの更新が必要です", "このコンテナはDroidmony ${a}で使われていたため、現在のDroidmony ${b}では起動できません。\n\nDroidmonyを${a}以降に更新してから、もう一度起動してください。", null, null, false),
-                Refusal("需要更新Droidmony", "此容器曾由Droidmony ${a}使用，当前的Droidmony ${b}无法启动它。\n\n请将Droidmony更新到${a}或更高版本，然后重新启动。", null, null, false))
+            return Refusal(say(R.string.droidmony_needs_an_update), say(R.string.this_container_was_used_with, a, b), null, null, false)
         } catch (e: Exception) { android.util.Log.w("msh", "upgrade", e); val m = e.message ?: "$e"
-            return say(Refusal("The container could not be upgraded", "HarmonyOS was not started. Its apps and data are still there.\n\n“Try again” starts the upgrade from the beginning.", cause(m, say), plain(c, m), true), Refusal("コンテナを更新できませんでした", "HarmonyOSの起動を中止しました。アプリとデータはそのまま残っています。\n\n「もう一度試す」を押すと、更新を最初からやり直します。", cause(m, say), plain(c, m), true),
-                Refusal("容器更新失败", "HarmonyOS没有启动。应用和数据仍完整保留。\n\n点按“重试”，将重新开始更新。", cause(m, say), plain(c, m), true)) }
+            return Refusal(say(R.string.the_container_could_not_be), say(R.string.harmonyos_was_not_started_its), cause(m, say), plain(c, m), true) }
         try { Signer.trust(security(c, id), keys(c)) } catch (e: Exception) { android.util.Log.w("msh", "trust", e) }; return null }
 
     class App(val bundle: String)

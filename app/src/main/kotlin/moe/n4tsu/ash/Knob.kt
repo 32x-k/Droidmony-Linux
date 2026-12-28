@@ -18,7 +18,7 @@ class Knob(c: Context, private val tap: Runnable) : View(c) {
     private val again = OnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (r - l != or - ol || b - t != ob - ot) post { place() } }
 
     init { layoutParams = FrameLayout.LayoutParams(size, size); alpha = REST; elevation = 3 * d; outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) = o.setOval(0, 0, v.width, v.height) }
-        icon.setTint(c.getColor(android.R.color.system_accent1_0)); contentDescription = Store.tongue(c)("Menu", "メニュー", "菜单"); isClickable = true }
+        icon.setTint(c.getColor(android.R.color.system_accent1_0)); contentDescription = Store.say(c)(R.string.menu); isClickable = true }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); (parent as View).addOnLayoutChangeListener(again); post { place() } }
     override fun onDetachedFromWindow() { (parent as? View)?.removeOnLayoutChangeListener(again); super.onDetachedFromWindow() }
 

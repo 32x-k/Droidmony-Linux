@@ -21,8 +21,8 @@ class Live(private val c: Context) {
     var free by mutableLongStateOf(0L); private set
     val past = mutableStateMapOf<String, List<Meter.Sample>>()
     val sessions = mutableStateMapOf<String, Session>()
-    val say get() = Store.tongue(c)
-    fun t(en: String, ja: String, zh: String) = say(en, ja, zh)
+    val say = Say(c)
+    fun t(@androidx.annotation.StringRes id: Int, vararg x: Any?) = say(id, *x)
 
     suspend fun watch() { var k = 0; while (true) { look(k++ % 10 == 0); delay(1000) } }
     suspend fun look(all: Boolean = true) {

@@ -9,6 +9,7 @@
 | 不具合 | [issue「不具合」](https://github.com/NarYuki/Droidmony/issues/new?template=1-bug.yml)。ログを付けてください |
 | 要望 | [issue「要望」](https://github.com/NarYuki/Droidmony/issues/new?template=2-request.yml) |
 | スマホで試した結果 | [issue「動作報告」](https://github.com/NarYuki/Droidmony/issues/new?template=3-phone.yml) |
+| 翻訳 | [翻訳のしかた](docs/translating.ja.md) |
 | 質問 | [Discussions](https://github.com/NarYuki/Droidmony/discussions) |
 | 脆弱性 | [非公開で報告](SECURITY.md#セキュリティ) |
 
@@ -27,7 +28,7 @@
 - **ビルド**の方法は [docs/building.md](docs/building.md)、仕組みは [docs/how-it-works.md](docs/how-it-works.md)（どちらも英語）にあります。
 - **1つのプルリクエストには、1つの話題だけ**を入れてください。変更の理由と、試した機種も書いてください。実機で試していない場合は、そう書いてあれば十分です。
 - **テスト**：Androidに依存しない処理は `shared/` に置き、テストを付けてください。
-- **アプリの文章**は、コードの中に英語、日本語、中国語を並べて書いています。書けない言語がある場合は、そう伝えてください。残りはこちらで書きます。
+- **アプリの文章**はコードに書かず、`app/src/main/res/values/strings.xml`（英語）と `values-*/strings.xml`（ほかの言語）に書いてください。新しい文章には英語が必要です。ほかの言語は、書けるものだけでかまいません。書き方は[翻訳のしかた](docs/translating.ja.md)にあります。
 - **すでにあるコンテナを壊さない**でください。コンテナの作りが変わる場合は、`Upgrade.kt` に変換処理を追加します。リリース済みの変換処理は変更しないでください。
 - プルリクエストは、GitHubが自動でビルドとテストをします。それが通り、管理者が内容を確認したら、1つのコミットにまとめて取り込みます。
 

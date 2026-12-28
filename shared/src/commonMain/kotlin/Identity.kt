@@ -7,16 +7,16 @@ import kotlin.random.Random
  * The serial number is made here once: "DRMY" and twelve random characters, so that it belongs to no real device. HarmonyOS builds its device number (UDID) from it.
  */
 object Identity {
-    class Field(val key: String, val params: List<String>, val max: Int, val rule: Regex, val en: String, val ja: String, val zh: String)
+    class Field(val key: String, val params: List<String>, val max: Int, val rule: Regex)
 
     private val words = Regex("[\\p{L}\\p{N} ()+\\-_./&']+"); private val code = Regex("[A-Za-z0-9._\\-]+")
     val fields = listOf(
-        Field("device.name", listOf("const.product.name", "const.product.marketname"), 60, words, "Product name", "製品名", "产品名称"),
-        Field("device.model", listOf("const.product.model"), 40, code, "Model", "型番", "型号"),
-        Field("device.brand", listOf("const.product.brand"), 30, words, "Brand", "ブランド", "品牌"),
-        Field("device.maker", listOf("const.product.manufacturer"), 30, words, "Manufacturer", "メーカー", "制造商"),
-        Field("device.hardware", listOf("const.product.hardwareversion"), 40, code, "Hardware version", "ハードウェア版", "硬件版本"),
-        Field(SERIAL, listOf("ohos.boot.sn"), 32, Regex("[A-Z0-9]{6,32}"), "Serial number", "シリアル番号", "序列号"),
+        Field("device.name", listOf("const.product.name", "const.product.marketname"), 60, words),
+        Field("device.model", listOf("const.product.model"), 40, code),
+        Field("device.brand", listOf("const.product.brand"), 30, words),
+        Field("device.maker", listOf("const.product.manufacturer"), 30, words),
+        Field("device.hardware", listOf("const.product.hardwareversion"), 40, code),
+        Field(SERIAL, listOf("ohos.boot.sn"), 32, Regex("[A-Z0-9]{6,32}")),
     )
     const val SERIAL = "device.serial"
     fun field(key: String) = fields.firstOrNull { it.key == key }

@@ -8,7 +8,7 @@ import droidmony.*
 import droidmony.State
 
 /** The numbers over HarmonyOS' picture: a small plate that can be moved with a finger; a tap makes it small or large. Everything beside it goes to HarmonyOS. */
-class Overlay(c: Context, private val say: Tongue) : View(c) {
+class Overlay(c: Context, private val say: Say) : View(c) {
     private val d = resources.displayMetrics.density; private var s = State(); private var large = true
     private val plate = Paint(1).apply { color = 0xc4141318.toInt() }; private val line = Paint(1).apply { style = Paint.Style.STROKE; strokeWidth = 1.6f * d; strokeJoin = Paint.Join.ROUND; color = 0xffd0bcff.toInt() }
     private val big = Paint(1).apply { color = -1; textSize = 20 * d; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); fontFeatureSettings = "tnum" }
@@ -17,8 +17,8 @@ class Overlay(c: Context, private val say: Tongue) : View(c) {
 
     fun show(n: State) { s = n; System.arraycopy(past, 1, past, 0, past.size - 1); past[past.size - 1] = n.meter.fps; requestLayoutIfNeeded(); invalidate() }
     private var shape = 0
-    private fun rows(): List<String> { val m = s.meter; if (s.stage != Stage.READY) return listOf(say(s.stage.en, s.stage.ja, s.stage.zh)); if (!large) return emptyList()
-        return listOf("CPU ${m.cpu.toInt()}%   ${Meter.size(m.memory)}", (if (m.chip > 0) "SoC ${m.chip.toInt()}℃" else (say("Battery ", "電池 ", "电池 ")) + "${"%.1f".format(m.heat)}℃") + "   " + (if (m.fed) (say("Plugged in", "給電中", "正在充电")) else if (m.watts > 0) "${"%.1f".format(m.watts)} W" else "– W"), "↓${Meter.size(m.down)}/s  ↑${Meter.size(m.up)}/s") }
+    private fun rows(): List<String> { val m = s.meter; if (s.stage != Stage.READY) return listOf(say(s.stage.text)); if (!large) return emptyList()
+        return listOf("CPU ${m.cpu.toInt()}%   ${Meter.size(m.memory)}", (if (m.chip > 0) "SoC ${m.chip.toInt()}℃" else say(R.string.battery, "${"%.1f".format(m.heat)}℃")) + "   " + (if (m.fed) (say(R.string.plugged_in)) else if (m.watts > 0) "${"%.1f".format(m.watts)} W" else "– W"), "↓${Meter.size(m.down)}/s  ↑${Meter.size(m.up)}/s") }
     private fun requestLayoutIfNeeded() { val k = rows().size * 2 + if (large) 1 else 0; if (k != shape) { shape = k; requestLayout() } }
     override fun onMeasure(w: Int, h: Int) { val r = rows().size; setMeasuredDimension(((if (r == 0) 84 else 172) * d).toInt(), ((34 + (if (large) 26 else 0) + r * 15 + 6) * d).toInt()) }
 

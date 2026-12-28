@@ -1,6 +1,5 @@
 package moe.n4tsu.ash
 
-import droidmony.Tongue
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.*
@@ -16,7 +15,7 @@ class Refusal(val title: String, val body: String, val cause: String?, val detai
  * The page before HarmonyOS has a picture: a container is being upgraded, or it cannot be started. In the shapes and colours of the app's pages, but of plain views, as Compose would come into HarmonyOS' process with it.
  */
 @SuppressLint("ViewConstructor")
-class Report(c: Context, private val say: Tongue, private val close: Runnable, private val again: Runnable) : ScrollView(c) {
+class Report(c: Context, private val say: Say, private val close: Runnable, private val again: Runnable) : ScrollView(c) {
     private val d = resources.displayMetrics.density; private fun dp(n: Int) = (n * d).toInt(); private fun tone(id: Int) = context.getColor(id)
     private val primary = tone(android.R.color.system_accent1_200); private val onPrimary = tone(android.R.color.system_accent1_800); private val tonal = tone(android.R.color.system_accent2_700); private val onTonal = tone(android.R.color.system_accent2_100)
     private val ink = tone(android.R.color.system_neutral1_100); private val soft = tone(android.R.color.system_neutral2_200); private val card = tone(android.R.color.system_neutral1_800)
@@ -35,7 +34,7 @@ class Report(c: Context, private val say: Tongue, private val close: Runnable, p
     private val head = words(14f, primary, 500).also { add(it, 0, box) }; private val cause = words(16f, ink).also { add(it, 4, box) }; private val detail = words(12f, soft).also { it.setTextIsSelectable(true); add(it, 8, box) }
     private fun button(t: String, back: Int, front: Int, act: Runnable) = TextView(context).apply { text = t; textSize = 16f; setTextColor(front); typeface = Typeface.create(Typeface.DEFAULT, 500, false); gravity = Gravity.CENTER; minHeight = dp(56); background = RippleDrawable(android.content.res.ColorStateList.valueOf(front and 0xffffff or 0x33000000), round(back, 28), null); isClickable = true; isFocusable = true; setOnClickListener { act.run() }
         accessibilityDelegate = object : View.AccessibilityDelegate() { override fun onInitializeAccessibilityNodeInfo(h: View, i: android.view.accessibility.AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(h, i); i.className = "android.widget.Button" } } }
-    private val shut = button(say("Close", "閉じる", "关闭"), tonal, onTonal, close); private val retry = button(say("Try again", "もう一度試す", "重试"), primary, onPrimary, again)
+    private val shut = button(say(R.string.close), tonal, onTonal, close); private val retry = button(say(R.string.try_again_report), primary, onPrimary, again)
     private val row = LinearLayout(c).apply { addView(shut, LinearLayout.LayoutParams(0, -2, 1f)); addView(retry, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) }) }.also { add(it, 24, below) }
 
     init { setBackgroundColor(Color.BLACK); isFillViewport = true; visibility = GONE; isClickable = true; side(false); addView(FrameLayout(c).apply { addView(column, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER)) })
@@ -46,10 +45,10 @@ class Report(c: Context, private val say: Tongue, private val close: Runnable, p
     private fun kind(busy: Boolean) { for (v in listOf(bar, line, count)) v.visibility = if (busy) VISIBLE else GONE; row.visibility = if (busy) GONE else VISIBLE; visibility = VISIBLE }
 
     /** The upgrade, from 0 to 1. */
-    fun progress(of: String, app: String, now: Upgrade.Part, done: Int, all: Int, whole: Float) { if (name.text != of || bar.visibility != VISIBLE || visibility != VISIBLE) { sign.setImageResource(R.drawable.ic_refresh); put(name, of); put(title, say("Upgrading the container", "コンテナを更新しています", "正在更新容器")); box.visibility = GONE
-            put(body, say("HarmonyOS' system files are being brought up to Droidmony $app. Apps and data stay as they are.\n\nHarmonyOS starts by itself afterwards.", "HarmonyOSのシステムファイルを、Droidmony ${app}に合わせて更新しています。アプリとデータはそのまま残ります。\n\n完了すると、HarmonyOSが自動で起動します。", "正在更新HarmonyOS的系统文件，使其与Droidmony ${app}一致。应用和数据保持不变。\n\n完成后，HarmonyOS会自动启动。")); kind(true) }
-        step.text = say(now.en, now.ja, now.zh); part.text = "${(whole * 100).toInt()}%"; count.text = if (all > 0) (say("$done of $all files", "$done / $all ファイル", "$done / $all 个文件")) else " "; bar.to(whole) }
-    fun refuse(of: String, r: Refusal) { sign.setImageResource(if (r.again) R.drawable.ic_warning else R.drawable.ic_download); put(name, of); put(title, r.title); put(body, r.body); put(head, say("Cause", "原因", "原因")); put(cause, r.cause); put(detail, r.detail); box.visibility = if (r.cause == null) GONE else VISIBLE; retry.visibility = if (r.again) VISIBLE else GONE; kind(false); scrollTo(0, 0) }
+    fun progress(of: String, app: String, now: Upgrade.Part, done: Int, all: Int, whole: Float) { if (name.text != of || bar.visibility != VISIBLE || visibility != VISIBLE) { sign.setImageResource(R.drawable.ic_refresh); put(name, of); put(title, say(R.string.upgrading_the_container)); box.visibility = GONE
+            put(body, say(R.string.harmonyos_system_files_are_being, app)); kind(true) }
+        step.text = say(now.text); part.text = "${(whole * 100).toInt()}%"; count.text = if (all > 0) (say.count(R.plurals.of_files, all, done)) else " "; bar.to(whole) }
+    fun refuse(of: String, r: Refusal) { sign.setImageResource(if (r.again) R.drawable.ic_warning else R.drawable.ic_download); put(name, of); put(title, r.title); put(body, r.body); put(head, say(R.string.cause)); put(cause, r.cause); put(detail, r.detail); box.visibility = if (r.cause == null) GONE else VISIBLE; retry.visibility = if (r.again) VISIBLE else GONE; kind(false); scrollTo(0, 0) }
     fun hide() { visibility = GONE }
 
     /** The app's progress bar: a filled part, a gap, the rest. */

@@ -1,10 +1,10 @@
 package droidmony
 
 /** How far a start has come. The runtime's process writes it to run/state, the pages read it. */
-enum class Stage(val en: String, val ja: String, val zh: String) {
-    OFF("Off", "停止中", "已停止"), PREPARE("Preparing files", "ファイルを準備中", "正在准备文件"), INIT("Starting init", "initを起動中", "正在启动init"), SERVICES("Starting services", "サービスを起動中", "正在启动服务"),
-    GRAPHICS("Starting graphics", "画面の仕組みを起動中", "正在启动图形系统"), PICTURE("First picture", "最初の画面を表示", "显示首个画面"), READY("Running", "動作中", "正在运行"),
-    STOPPING("Switching off", "終了中", "正在关闭"), RECOVERY("Recovery", "リカバリー", "恢复模式");
+enum class Stage {
+    OFF, PREPARE, INIT, SERVICES,
+    GRAPHICS, PICTURE, READY,
+    STOPPING, RECOVERY;
 
     val busy get() = this in PREPARE..PICTURE
     /** 0 to 1 on the way to READY. */

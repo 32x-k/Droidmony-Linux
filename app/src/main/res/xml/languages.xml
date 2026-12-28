@@ -1,3 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- what Android offers under App languages; the texts themselves are in the code (Tongue.kt) -->
-<locale-config xmlns:android="http://schemas.android.com/apk/res/android"><locale android:name="en"/><locale android:name="ja"/><locale android:name="zh-Hans"/></locale-config>

@@ -9,6 +9,7 @@
 | 问题 | [issue“问题”](https://github.com/NarYuki/Droidmony/issues/new?template=1-bug.yml)，请附上日志 |
 | 建议 | [issue“建议”](https://github.com/NarYuki/Droidmony/issues/new?template=2-request.yml) |
 | 手机上的测试结果 | [issue“机型报告”](https://github.com/NarYuki/Droidmony/issues/new?template=3-phone.yml) |
+| 翻译 | [翻译方法](docs/translating.zh.md) |
 | 疑问 | [Discussions](https://github.com/NarYuki/Droidmony/discussions) |
 | 安全漏洞 | [私下报告](SECURITY.md#安全) |
 
@@ -27,7 +28,7 @@
 - **构建方法**见[docs/building.zh.md](docs/building.zh.md)，工作原理见[docs/how-it-works.md](docs/how-it-works.md)（英文）。
 - **每个Pull Request只处理一个主题。** 请写明修改的理由和测试过的机型。如果没有在真机上测试，如实说明即可。
 - **测试**：不依赖Android的逻辑放在`shared/`中，并附上测试。
-- **应用中的文字**在代码里以英文、日文、中文并列书写。如果只会其中一部分，请说明，其余由我们补充。
+- **应用中的文字**不要写在代码里，请写入`app/src/main/res/values/strings.xml`（英文）和`values-*/strings.xml`（其他语言）。新的文字必须有英文，其他语言只写会的即可。写法见[翻译方法](docs/translating.zh.md)。
 - **不要破坏已有的容器。** 如果修改改变了容器的结构，请在`Upgrade.kt`中添加转换步骤。已经发布的步骤不能修改。
 - GitHub会自动构建并测试每个Pull Request。通过后，由维护者审阅，并合并为一个提交。
 

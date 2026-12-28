@@ -92,6 +92,6 @@ class Tests {
         tap("Fn"); assertTrue(b.fn); tap("#+="); assertTrue(b.signs); assertEquals("", told())
     }
 
-    @Test fun licencesAreReadAndFlow() { val p = Licences.read("# x\n= Inside | 中 | 内\nMesa|26|MIT|A, B|https://x|mesa.txt|driver|ドライバ|驱动\n\n= Libraries | 部品\n"); assertEquals(2, p.size); assertEquals("中", p[0].ja); assertEquals("内", p[0].zh); assertEquals("驱动", p[0].list[0].zh); assertEquals("Libraries", p[1].zh); assertEquals("mesa.txt", p[0].list.single().file); assertTrue(p[1].list.isEmpty())
+    @Test fun licencesAreReadAndFlow() { val p = Licences.read("# x\n= @inside\nMesa|26|MIT|A, B|https://x|mesa.txt|@mesa\n\n= @libraries\n"); assertEquals(2, p.size); assertEquals("@inside", p[0].name); assertEquals("@mesa", p[0].list[0].about); assertEquals("mesa.txt", p[0].list.single().file); assertTrue(p[1].list.isEmpty())
         assertEquals(listOf("GNU GPL\nVersion 3", "The licenses for most software are designed to take away your freedom"), Licences.flow("      GNU GPL\n   Version 3\n\n  The licenses for most software are designed to take away your\nfreedom\n")) }
 }

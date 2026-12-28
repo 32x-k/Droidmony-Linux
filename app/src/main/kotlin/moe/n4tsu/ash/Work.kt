@@ -11,7 +11,7 @@ class Work : Service() {
     private val h = Handler(Looper.getMainLooper()); private var lock: PowerManager.WakeLock? = null; private var wifi: android.net.wifi.WifiManager.WifiLock? = null
     private val notes by lazy { getSystemService(NotificationManager::class.java) }
     override fun onBind(i: Intent?) = null
-    override fun onCreate() { super.onCreate(); notes.createNotificationChannel(NotificationChannel("work", Store.tongue(this)("Making containers", "コンテナの作成", "创建容器"), NotificationManager.IMPORTANCE_LOW)) }
+    override fun onCreate() { super.onCreate(); notes.createNotificationChannel(NotificationChannel("work", Store.say(this)(R.string.making_containers), NotificationManager.IMPORTANCE_LOW)) }
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
         val j = now(); val n = note(j); if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(1, n)
         if (i?.action == "stop") Installer.jobs.filter { it.running && it.big }.forEach { it.stop = true }
@@ -22,10 +22,10 @@ class Work : Service() {
     private var last: Job? = null
     private val tick = object : Runnable { override fun run() { val j = now(); if (j != null) { last = j; notes.notify(1, note(j)); h.postDelayed(this, 1000) } else { stopForeground(STOP_FOREGROUND_REMOVE); last?.let { if (it.error != "stopped") notes.notify(2, end(it)) }; stopSelf() } } }
     private fun open() = PendingIntent.getActivity(this, 0, Intent(this, Home::class.java).putExtra("page", "jobs"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    private fun note(j: Job?): Notification { val say = Store.tongue(this); val b = Notification.Builder(this, "work").setSmallIcon(R.drawable.ic_download).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open()).setCategory(Notification.CATEGORY_PROGRESS)
+    private fun note(j: Job?): Notification { val say = Store.say(this); val b = Notification.Builder(this, "work").setSmallIcon(R.drawable.ic_download).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open()).setCategory(Notification.CATEGORY_PROGRESS)
         if (j == null) return b.setContentTitle("Droidmony").build(); val p = j.whole; return b.setContentTitle(j.title).setContentText("${(p * 100).toInt()}%  " + j.steps.getOrElse(j.step) { "" }).setSubText(if (j.speed > 0) droidmony.Meter.size(j.speed) + "/s" else null).setProgress(1000, (p * 1000).toInt(), false)
-            .addAction(Notification.Action.Builder(null, say("Stop", "中止", "停止"), PendingIntent.getService(this, 1, Intent(this, Work::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)).build()).build() }
-    private fun end(j: Job): Notification { val say = Store.tongue(this); return Notification.Builder(this, "work").setSmallIcon(if (j.error == null) R.drawable.ic_check_circle else R.drawable.ic_error).setAutoCancel(true).setContentIntent(open()).setContentTitle(j.title).setContentText(j.error ?: say("Ready", "作成しました", "创建完成")).build() }
+            .addAction(Notification.Action.Builder(null, say(R.string.stop_2), PendingIntent.getService(this, 1, Intent(this, Work::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)).build()).build() }
+    private fun end(j: Job): Notification { val say = Store.say(this); return Notification.Builder(this, "work").setSmallIcon(if (j.error == null) R.drawable.ic_check_circle else R.drawable.ic_error).setAutoCancel(true).setContentIntent(open()).setContentTitle(j.title).setContentText(j.error ?: say(R.string.ready)).build() }
     /** Android gives such work a limited time a day; the work itself goes on as long as the app is in front. */
     override fun onTimeout(id: Int, type: Int) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
     override fun onDestroy() { h.removeCallbacks(tick); lock?.let { if (it.isHeld) it.release() }; wifi?.let { if (it.isHeld) it.release() }; super.onDestroy() }

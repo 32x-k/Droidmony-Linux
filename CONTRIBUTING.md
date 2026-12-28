@@ -9,6 +9,7 @@ English, Japanese and Chinese are all fine everywhere.
 | a fault | [Issue: Something does not work](https://github.com/NarYuki/Droidmony/issues/new?template=1-bug.yml), with the logs |
 | a wish | [Issue: Request](https://github.com/NarYuki/Droidmony/issues/new?template=2-request.yml) |
 | tried it on a phone | [Issue: Report on a phone](https://github.com/NarYuki/Droidmony/issues/new?template=3-phone.yml) |
+| a translation | [docs/translating.md](docs/translating.md) |
 | a question | [Discussions](https://github.com/NarYuki/Droidmony/discussions) |
 | a security problem | [in private](SECURITY.md) |
 
@@ -27,7 +28,7 @@ Droidmony is made in spare time, so there is no promise of when.
 - **Building:** [docs/building.md](docs/building.md). How the parts work together: [docs/how-it-works.md](docs/how-it-works.md).
 - **One subject per pull request.** Say why, and on which phone you tried it. "Not tried on a phone" is a useful answer too.
 - **Tests:** logic without Android belongs into `shared/`, with a test.
-- **Texts in the app** are in English, Japanese and Chinese, side by side in the code. If you do not know all of them, say so and leave the rest to us.
+- **Texts in the app** are in `app/src/main/res/values/strings.xml` (English) and `values-*/strings.xml` (the other languages), never in the code. A new text has to be there in English; add the languages you know. [docs/translating.md](docs/translating.md) says how.
 - **Containers of users must survive.** If a container is built differently after your change, add a step to `Upgrade.kt`; never change one that was in a release.
 - GitHub builds and tests every pull request. It is merged as one commit when that passes and the maintainer has read it.
 

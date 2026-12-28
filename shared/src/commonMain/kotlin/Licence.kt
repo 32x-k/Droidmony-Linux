@@ -1,14 +1,14 @@
 package droidmony
 
 /** One part of Droidmony that others made, as a line of assets/licenses/list.txt says. */
-data class Part(val name: String, val version: String, val licence: String, val holder: String, val url: String, val file: String, val en: String, val ja: String, val zh: String)
-class Parts(val en: String, val ja: String, val zh: String, val list: List<Part>)
+data class Part(val name: String, val version: String, val licence: String, val holder: String, val url: String, val file: String, val about: String)
+class Parts(val name: String, val list: List<Part>)
 
 object Licences {
     fun read(text: String): List<Parts> { val r = ArrayList<Parts>()
         for (l in text.lines()) when { l.isBlank() || l.startsWith("#") -> {}
-            l.startsWith("= ") -> { val p = l.substring(2).split(" | "); r += Parts(p[0], p.getOrElse(1) { p[0] }, p.getOrElse(2) { p[0] }, ArrayList()) }
-            else -> { val p = l.split('|'); require(p.size in 8..9) { l }; (r.last().list as ArrayList) += Part(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p.getOrElse(8) { p[6] }) } }
+            l.startsWith("= ") -> r += Parts(l.substring(2), ArrayList())
+            else -> { val p = l.split('|'); require(p.size == 7) { l }; (r.last().list as ArrayList) += Part(p[0], p[1], p[2], p[3], p[4], p[5], p[6]) } }
         return r }
 
     /** Licences are broken for 72 letters a line; a phone breaks lines itself. A line that ends early ends there on purpose. */

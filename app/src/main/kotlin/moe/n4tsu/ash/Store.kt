@@ -50,7 +50,7 @@ val o = Firmware.offers.first { it.kind == kind }; write(confFile(c, id), Fleet.
     }
 
     /** The language of what Droidmony says. */
-    @JvmStatic fun tongue(c: Context) = Tongue.of(c.resources.configuration.locales[0].language)
+    @JvmStatic fun say(c: Context) = Say(c)
 
     /** The device to start when nobody says which. */
     @JvmStatic fun last(c: Context): String { val l = app(c)[Settings.LAST]; val a = all(c); return a.firstOrNull { it.id == l }?.id ?: a.firstOrNull()?.id ?: "msh" }

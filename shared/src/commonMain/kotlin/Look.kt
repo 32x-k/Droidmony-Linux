@@ -6,7 +6,7 @@ import kotlin.math.*
  * The camera's colours. These are looks of our own, made in the direction of what Huawei calls XMAGE: clear middle tones, soft bright parts, rich but calm colours.
  * Nothing of Huawei's processing is in here. A look is a table of 17 x 17 x 17 colours, which the camera bridge applies to every picture.
  */
-class Look(val id: String, val en: String, val ja: String, val zh: String, val contrast: Double, val lift: Double, val shoulder: Double, val colour: Double, val warmth: Double, val blue: Double, val green: Double, val fade: Double) {
+class Look(val id: String, val contrast: Double, val lift: Double, val shoulder: Double, val colour: Double, val warmth: Double, val blue: Double, val green: Double, val fade: Double) {
     /** Colour after the look, all from 0 to 1. */
     fun apply(r0: Double, g0: Double, b0: Double, strength: Double): DoubleArray {
         val y0 = luma(r0, g0, b0); var y = y0 + lift * 4 * y0 * (1 - y0) * (1 - y0)
@@ -30,11 +30,11 @@ class Look(val id: String, val en: String, val ja: String, val zh: String, val c
         private fun smooth(x: Double): Double { val t = x.coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) }
         private fun mix(a: Double, b: Double, k: Double) = (a + (b - a) * k).coerceIn(0.0, 1.0)
         val all = listOf(
-            Look("off", "As the camera sees it", "補正なし", "不调整", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-            Look("natural", "Natural", "ナチュラル", "自然", 0.14, 0.05, 0.25, 0.10, 0.010, 0.04, 0.05, 0.0),
-            Look("vivid", "Vivid", "ビビッド", "鲜艳", 0.26, 0.03, 0.20, 0.32, 0.005, 0.12, 0.10, 0.0),
-            Look("bright", "Bright", "ブライト", "明亮", 0.06, 0.16, 0.35, 0.14, -0.008, 0.05, 0.03, 0.0),
-            Look("film", "Film", "フィルム", "胶片", 0.20, 0.02, 0.45, -0.12, 0.045, -0.10, -0.05, 0.03),
+            Look("off", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            Look("natural", 0.14, 0.05, 0.25, 0.10, 0.010, 0.04, 0.05, 0.0),
+            Look("vivid", 0.26, 0.03, 0.20, 0.32, 0.005, 0.12, 0.10, 0.0),
+            Look("bright", 0.06, 0.16, 0.35, 0.14, -0.008, 0.05, 0.03, 0.0),
+            Look("film", 0.20, 0.02, 0.45, -0.12, 0.045, -0.10, -0.05, 0.03),
         )
         fun of(id: String) = all.firstOrNull { it.id == id } ?: all[1]
     }

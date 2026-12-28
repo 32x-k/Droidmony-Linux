@@ -39,10 +39,10 @@ class Practice(private val home: Home, private val done: () -> Unit) {
         return was
     }
     @Composable fun hint(wide: Boolean): String? = when (miss) { null -> null
-        Miss.NUMBER -> t("That was $most fingers. Swipe with three.", "指が${most}本でした。3本指でスワイプしてください。", "检测到${most}根手指。请用三根手指滑动。")
-        Miss.PLACE -> if (wide) t("Begin further to the left.", "もっと画面の左側から始めてください。", "请从屏幕更靠左的位置开始。") else t("Begin further up on the screen.", "もっと画面の上側から始めてください。", "请从屏幕更靠上的位置开始。")
-        Miss.SHORT -> if (wide) t("Swipe a little further, straight to the right.", "3本の指をそろえて、もう少し長く右へ動かしてください。", "请并拢三根手指，向右再多滑动一些。") else t("Swipe a little further, straight down.", "3本の指をそろえて、もう少し長く下へ動かしてください。", "请并拢三根手指，向下再多滑动一些。")
-        Miss.ANDROID -> t("Android used the three fingers for a gesture of its own, such as a screenshot. Switch to the button on the screen below.", "スクリーンショットなど、Androidの3本指の操作が先に反応しました。下の「画面上のボタンで開く」をオンにすると、ボタンでメニューを開けます。", "Android先响应了自己的三指操作，例如截屏。打开下方的“用屏幕按钮打开”，就可以用按钮打开菜单。") }
+        Miss.NUMBER -> LocalLive.current.say.count(R.plurals.that_was_fingers_swipe_with, most)
+        Miss.PLACE -> if (wide) t(R.string.begin_further_to_the_left) else t(R.string.begin_further_up_on_the)
+        Miss.SHORT -> if (wide) t(R.string.swipe_a_little_further_straight) else t(R.string.swipe_a_little_further_straight_practice)
+        Miss.ANDROID -> t(R.string.android_used_the_three_fingers) }
 }
 /** While `on`, the window's touches go to the practice first, or the button lies over the pages. */
 @Composable fun rememberPractice(on: Boolean, way: String, done: () -> Unit): Practice? { val home = androidx.activity.compose.LocalActivity.current as? Home ?: return null; val now by rememberUpdatedState(done); val p = remember(home) { Practice(home) { now() } }
@@ -51,12 +51,12 @@ class Practice(private val home: Home, private val done: () -> Unit) {
 
 @Composable fun PracticePage(p: Practice?, tried: Boolean, way: String, set: (String) -> Unit) { val wide = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE; val l = LocalLive.current; val swipe = way != "button"; val hint = if (tried || !swipe) null else p?.hint(wide)
     // on its side the page shows little more than its head: there the hint takes the place of the explanation
-    Question(R.drawable.ic_menu, if (swipe) t("Open the menu with three fingers", "3本指でメニューを開く", "用三指打开菜单") else t("Open the menu with the button", "ボタンでメニューを開く", "用按钮打开菜单"), if (wide && hint != null) hint else if (swipe) t("While HarmonyOS runs, this gesture opens the menu with the keyboard, the lock and the power switch. Upright you swipe down from the top, sideways from the left to the right.", "HarmonyOSの動作中に、キーボード、ロック、終了などのメニューを開く操作です。縦向きでは上から下へ、横向きでは左から右へスワイプします。", "HarmonyOS运行时，用此手势可以打开包含键盘、锁屏和关闭等功能的菜单。竖屏时从上向下滑动，横屏时从左向右滑动。") else t("While HarmonyOS runs, this button opens the menu with the keyboard, the lock and the power switch. Drag it anywhere on the screen.", "HarmonyOSの動作中に、キーボード、ロック、終了などのメニューを開くボタンです。指で好きな場所に動かせます。", "HarmonyOS运行时，用此按钮可以打开包含键盘、锁屏和关闭等功能的菜单。按钮可以拖动到任意位置。")) {
-        Standing(tried, t("Done", "できました", "成功了"), t("Try it now", "試してみましょう", "试一试"), if (tried) (if (swipe) t("The same swipe opens the menu while HarmonyOS runs.", "HarmonyOSの動作中も、同じ操作でメニューが開きます。", "HarmonyOS运行时，用同样的操作也能打开菜单。") else t("The same button is there while HarmonyOS runs.", "HarmonyOSの動作中も、同じボタンでメニューが開きます。", "HarmonyOS运行时，用同样的按钮也能打开菜单。")) else if (!swipe) t("Tap the round button on the screen.", "画面に出ている丸いボタンを押してください。", "请点按屏幕上的圆形按钮。") else if (wide) t("Put three fingers on the left part of the screen and swipe to the right.", "画面の左側に3本の指を置いて、右へスワイプしてください。", "请将三根手指放在屏幕左侧，然后向右滑动。") else t("Put three fingers on the upper part of the screen and swipe down.", "画面の上側に3本の指を置いて、下へスワイプしてください。", "请将三根手指放在屏幕上方，然后向下滑动。"), R.drawable.ic_menu)
+    Question(R.drawable.ic_menu, if (swipe) t(R.string.open_the_menu_with_three) else t(R.string.open_the_menu_with_the), if (wide && hint != null) hint else if (swipe) t(R.string.while_harmonyos_runs_this_gesture) else t(R.string.while_harmonyos_runs_this_button)) {
+        Standing(tried, t(R.string.done_practice), t(R.string.try_it_now), if (tried) (if (swipe) t(R.string.the_same_swipe_opens_the) else t(R.string.the_same_button_is_there)) else if (!swipe) t(R.string.tap_the_round_button_on) else if (wide) t(R.string.put_three_fingers_on_the) else t(R.string.put_three_fingers_on_the_practice), R.drawable.ic_menu)
         if (!wide && hint != null) Notice(R.drawable.ic_info, hint)
         if (swipe) Fingers(wide)
-        Group(t("Does the gesture get in the way?", "ジェスチャーが干渉しますか？", "手势有冲突吗？"), t("If three fingers already do something else in Android, such as a screenshot, use a button on the screen. It can be changed later in the settings.", "Androidの3本指スクリーンショットなどと重なる場合は、画面上のボタンに切り替えられます。あとから設定でも変えられます。", "如果与Android的三指截屏等操作冲突，可以改用屏幕上的按钮。之后也可以在设置中更改。")) {
-            switch(R.drawable.ic_menu, l.t("Use a button on the screen", "画面上のボタンで開く", "用屏幕按钮打开"), null, way != "swipe") { set(if (it) "button" else "swipe") } } } }
+        Group(t(R.string.does_the_gesture_get_in), t(R.string.if_three_fingers_already_do)) {
+            switch(R.drawable.ic_menu, l.t(R.string.use_a_button_on_the), null, way != "swipe") { set(if (it) "button" else "swipe") } } } }
 /** Three fingers on a small phone, over and over, and the menu that follows them. */
 @Composable private fun Fingers(wide: Boolean) { val s = MaterialTheme.colorScheme; val at by rememberInfiniteTransition(label = "fingers").animateFloat(0f, 1f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "at")
     Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), Alignment.Center) { Canvas(if (wide) Modifier.size(168.dp, 92.dp) else Modifier.size(92.dp, 168.dp)) {
@@ -72,6 +72,6 @@ class Practice(private val home: Home, private val done: () -> Unit) {
     Box(Modifier.fillMaxSize()) { AnimatedVisibility(p.open, Modifier.align(if (wide) Alignment.CenterStart else Alignment.TopCenter), enter = if (wide) slideInHorizontally(m.defaultSpatialSpec()) { -it } else slideInVertically(m.defaultSpatialSpec()) { -it }, exit = if (wide) slideOutHorizontally(m.fastEffectsSpec()) { -it } else slideOutVertically(m.fastEffectsSpec()) { -it }) {
         Surface(if (wide) Modifier.fillMaxHeight().width(400.dp) else Modifier.fillMaxWidth().widthIn(max = 560.dp), if (wide) RoundedCornerShape(topEnd = 36.dp, bottomEnd = 36.dp) else RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp), MaterialTheme.colorScheme.surfaceContainer) {
             Column(Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding().padding(20.dp), Arrangement.spacedBy(20.dp)) {
-                Head(t("The menu is open", "メニューが開きました", "菜单已打开"), t("These buttons work while HarmonyOS runs.", "ボタンはHarmonyOSの動作中に使えます。", "这些按钮在HarmonyOS运行时可用。"), { Logo(64.dp) })
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Quick(R.drawable.ic_arrow_back, t("Back", "戻る", "返回")); Quick(R.drawable.ic_lock, t("Lock", "ロック", "锁屏")); Quick(R.drawable.ic_keyboard, t("Keyboard", "キーボード", "键盘")); Quick(R.drawable.ic_speed, t("Meter", "計測", "性能")); Quick(R.drawable.ic_visibility, t("Stay on", "常時点灯", "常亮")) }
-                val h = ButtonDefaults.MediumContainerHeight; Row { Onward(t("Close", "閉じる", "关闭"), h) { close() } } } } } } }
+                Head(t(R.string.the_menu_is_open), t(R.string.these_buttons_work_while_harmonyos), { Logo(64.dp) })
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Quick(R.drawable.ic_arrow_back, t(R.string.back)); Quick(R.drawable.ic_lock, t(R.string.lock)); Quick(R.drawable.ic_keyboard, t(R.string.keyboard)); Quick(R.drawable.ic_speed, t(R.string.meter)); Quick(R.drawable.ic_visibility, t(R.string.stay_on)) }
+                val h = ButtonDefaults.MediumContainerHeight; Row { Onward(t(R.string.close), h) { close() } } } } } } }

@@ -1,6 +1,5 @@
 package moe.n4tsu.ash
 
-import droidmony.Tongue
 import android.content.Context
 import android.graphics.*
 import android.os.Build
@@ -16,7 +15,7 @@ import kotlin.math.*
  * What is over HarmonyOS' picture while its screen is off: the time, whose device it is, and a slider that wakes it. Material 3 Expressive, in the colours of the phone's wallpaper.
  * Drawn by hand, as Compose would come into HarmonyOS' process with it. It moves only when it appears and under a finger; else it draws once a minute, a little further on every time so that nothing burns in.
  */
-class Asleep(c: Context, private val say: Tongue, private val wake: Runnable) : View(c) {
+class Asleep(c: Context, private val say: Say, private val wake: Runnable) : View(c) {
     private val d = resources.displayMetrics.density
     private fun tone(id: Int) = context.getColor(id)
     private val primary = tone(android.R.color.system_accent1_200); private val onPrimary = tone(android.R.color.system_accent1_800); private val track = tone(android.R.color.system_neutral1_800); private val filled = tone(android.R.color.system_accent1_700)
@@ -36,7 +35,7 @@ class Asleep(c: Context, private val say: Tongue, private val wake: Runnable) : 
 
     fun show(on: Boolean, name: String, zone: TimeZone) {
         this.name = name; this.zone = zone; if (on == (tag == true)) return; tag = on; animate().cancel()
-        if (on) { done = false; at = 0f; aim = 0f; speed = 0f; grown = 0f; growing = 0f; press = 0f; contentDescription = say("$name is asleep. Double tap to wake it", "$name はスリープ中です。ダブルタップで解除します", "$name 正在休眠，点按两次可唤醒"); alpha = 0f; visibility = VISIBLE; animate().alpha(1f).setDuration(350).withEndAction(null).start(); removeCallbacks(minute); minute.run(); nudge() }
+        if (on) { done = false; at = 0f; aim = 0f; speed = 0f; grown = 0f; growing = 0f; press = 0f; contentDescription = say(R.string.is_asleep_double_tap_to, name); alpha = 0f; visibility = VISIBLE; animate().alpha(1f).setDuration(350).withEndAction(null).start(); removeCallbacks(minute); minute.run(); nudge() }
         else { removeCallbacks(minute); animate().alpha(0f).setDuration(250).withEndAction { visibility = GONE }.start() }
     }
     /** A short push that shows where it goes. */
@@ -62,12 +61,12 @@ class Asleep(c: Context, private val say: Tongue, private val wake: Runnable) : 
         if (step()) postInvalidateOnAnimation(); val w = width.toFloat(); val h = height.toFloat(); val lies = w > h; val now = Date(); val drift = (beat % 9 - 4) * 1.5f * d; val x = (if (lies) w * .28f else w / 2) + drift
         val time = SimpleDateFormat(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm", Locale.getDefault()).also { it.timeZone = zone }.format(now); val date = SimpleDateFormat(DateFormat.getBestDateTimePattern(Locale.getDefault(), "MMMMdEEEE"), Locale.getDefault()).also { it.timeZone = zone }.format(now)
         val room = if (lies) w * .44f else w - 48 * d; clock.textSize = 104 * resources.displayMetrics.scaledDensity; clock.measureText(time).let { if (it > room) clock.textSize *= room / it }
-        val y = (if (lies) h / 2 + clock.textSize * .2f else h * .30f) + drift; c.drawText(time, x, y, clock); c.drawText(date, x, y + 40 * d, day); c.drawText(say("$name is asleep", "$name はスリープ中", "$name 正在休眠"), x, y + 68 * d, said)
+        val y = (if (lies) h / 2 + clock.textSize * .2f else h * .30f) + drift; c.drawText(time, x, y, clock); c.drawText(date, x, y + 40 * d, day); c.drawText(say(R.string.is_asleep, name), x, y + 68 * d, said)
 
         val r = bar.height() / 2; val p = at.coerceIn(0f, 1f); val tx = bar.left + r + (bar.width() - 2 * r) * at.coerceIn(-.04f, 1.03f)
         fill.color = track; c.drawRoundRect(bar, r, r, fill)
         if (p > .001f) { fill.color = filled; fill.alpha = (255 * min(1f, p * 3)).toInt(); c.drawRoundRect(bar.left, bar.top, tx + r, bar.bottom, r, r, fill) }
-        hint.alpha = (255 * (1 - p * 1.8f).coerceIn(0f, 1f)).toInt(); c.drawText(say("Slide to wake", "スライドして解除", "滑动以唤醒"), bar.centerX() + r * .7f, bar.centerY() - (hint.ascent() + hint.descent()) / 2, hint)
+        hint.alpha = (255 * (1 - p * 1.8f).coerceIn(0f, 1f)).toInt(); c.drawText(say(R.string.slide_to_wake), bar.centerX() + r * .7f, bar.centerY() - (hint.ascent() + hint.descent()) / 2, hint)
         val size = r - 8 * d + 5 * d * press; fill.color = primary; flower(tx, bar.centerY(), size, .065f * max(p.pow(.5f), press).coerceIn(0f, 1f), p * PI.toFloat()); c.drawPath(path, fill)
         mark.color = onPrimary; val a = 7 * d; val s = a * .5f; path.rewind(); path.moveTo(tx - s, bar.centerY() - a); path.lineTo(tx + s, bar.centerY()); path.lineTo(tx - s, bar.centerY() + a); c.drawPath(path, mark)
         if (grown > 0f) { fill.color = primary; fill.alpha = (255 * (1 - grown)).toInt(); c.drawCircle(tx, bar.centerY(), size + grown * w * .5f, fill) }

@@ -1,6 +1,5 @@
 package moe.n4tsu.ash
 
-import droidmony.Tongue
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.*
@@ -14,7 +13,7 @@ import kotlin.math.*
  * screen, as Compose would come into HarmonyOS' process with it. Its bar moves it up and down, so that it need not cover the field one types into. Beside it all touches go to HarmonyOS as always.
  */
 @SuppressLint("ViewConstructor")
-class Keys(c: Context, say: Tongue, private val tell: Tell) : View(c) {
+class Keys(c: Context, say: Say, private val tell: Tell) : View(c) {
     fun interface Tell { fun key(code: Int, down: Boolean) }
     private val d = resources.displayMetrics.density; private val board = Board { k, on -> tell.key(k, on) }
     private fun tone(id: Int) = context.getColor(id)
@@ -31,7 +30,7 @@ class Keys(c: Context, say: Tongue, private val tell: Tell) : View(c) {
     /** On the screen, or on its way there. */
     var shown = false; private set
 
-    init { visibility = GONE; contentDescription = say("On-screen keyboard", "画面キーボード", "屏幕键盘"); elevation = 6 * d; outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, 28 * d) } }
+    init { visibility = GONE; contentDescription = say(R.string.on_screen_keyboard); elevation = 6 * d; outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, 28 * d) } }
 
     fun show(on: Boolean) {
         if (on == shown) return; shown = on; animate().cancel()
