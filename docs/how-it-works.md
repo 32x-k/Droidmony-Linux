@@ -72,6 +72,7 @@ Time and time zone, battery and charging, Wi-Fi and mobile network with the arro
 ## The GPU
 * `vulkan.msh.so` (the front): buffers and fences of HarmonyOS as dma-bufs and sync files, swapchain images, formats.
 * **Order of overlapping triangles.** DDGR (HarmonyOS' renderer) counts the edges of its paths by reading the pixel it draws over. Huawei's GPU keeps their order by itself; Turnip is asked for it by the front, for every shader that reads its target.
+* **Copies without a width.** For the small versions of a picture DDGR halves the sides until both are 0, where Vulkan stops at 1: 150 x 1250 becomes 0 x 4 at the ninth step. Turnip counts the last column as 0 - 1, and the GPU writes 16384 pixels a row far behind the picture, hangs and takes HarmonyOS' screen with it. Moving the list of alarms in the clock did it, with old and new Mesa alike. The front makes such a side 1 (`vkCmdBlitImage` in `drivers/vulkan/icd.cc`).
 * **Frosted glass** is drawn with a blur built into Huawei's GPU (HPS). `drivers/vulkan/blur.h` does it with four small shaders.
 * The glass material library is looked up by a name without a leading slash; such names count from the root of HarmonyOS.
 * **Clock floor**: interface work is short bursts and the kernel's governor left the GPU at its lowest clock. While there is work, Turnip asks for at least 45 % of the highest one (`/vendor/etc/gpu_floor`).
