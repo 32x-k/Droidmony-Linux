@@ -47,10 +47,22 @@ More in [docs/how-it-works.md](docs/how-it-works.md).
 
 Android 12 and Linux 4.19 or newer are needed. Making a container needs 13 GB of free storage, or 22 GB for the desktop.
 
-## Known issues
+## Not supported yet
 
-- AppGallery cannot download apps, because it only trusts HUAWEI's own hardware. Signing in with a HUAWEI ID works.
-- No calls, SMS, Bluetooth, location or NFC.
+These are the next things to work on, in no fixed order. Help is welcome.
+
+- **GPUs other than Adreno.** The graphics driver only knows Qualcomm's Adreno, so phones with Mali, Immortalis, Xclipse or PowerVR cannot run HarmonyOS yet.
+- **Downloads from AppGallery.** It asks for a certificate that only HUAWEI's own devices carry. Signing in with a HUAWEI ID works, and `.hap` files can be installed from Droidmony.
+- **Calls and SMS.** The SIM's status is shown, but HarmonyOS cannot use it to call or text.
+- **Bluetooth, NFC and location.**
+- **Motion sensors, vibration and fingerprint.**
+- **USB.** HarmonyOS does not see devices on the USB port; only keyboards and mice are passed on by Android. Debugging works over Wi-Fi only, and has not been tried in full.
+- **Alarms while the phone sleeps.** HarmonyOS cannot wake Android.
+- **System updates from inside HarmonyOS.** They have not been confirmed to work.
+- **Camera modes.** Portrait, night and pro mode take the same picture as photo mode.
+- **HDR.** It can be switched on, but is still on trial.
+- **Several containers running at once.** You can keep many, but only one runs at a time.
+- **Other models.** Only the firmware of the Pura 70 Pro+ and the MateBook Pro has been tried.
 
 ## Taking part
 

@@ -47,10 +47,22 @@ HarmonyOS的每个进程都作为应用内的普通Linux进程运行。Android�
 
 需要Android 12或更高版本，以及4.19或更高版本的内核。创建容器需要13 GB可用空间，桌面版需要22 GB。
 
-## 已知问题
+## 尚未支持
 
-- 无法从AppGallery下载应用，因为它只信任HUAWEI的真机。HUAWEI ID可以登录。
-- 无法使用通话、短信、蓝牙、定位和NFC。
+以下是接下来想要实现的内容，没有固定的先后顺序，也欢迎参与。
+
+- **Adreno以外的GPU。** 图形驱动目前只支持Qualcomm的Adreno，因此搭载Mali、Immortalis、Xclipse或PowerVR的手机还无法运行HarmonyOS。
+- **从AppGallery下载应用。** 它要求提供只有HUAWEI真机才有的证书，因此无法使用。HUAWEI ID可以登录，应用可以通过Droidmony安装 `.hap` 文件。
+- **通话和短信。** 可以显示SIM卡状态，但无法在HarmonyOS中打电话或收发短信。
+- **蓝牙、NFC和定位。**
+- **运动传感器、振动和指纹识别。**
+- **USB。** HarmonyOS无法识别连接到USB接口的设备，只有键盘和鼠标可以通过Android使用。调试只能通过Wi-Fi进行，且尚未充分测试。
+- **休眠时的闹钟。** HarmonyOS无法唤醒休眠中的Android。
+- **在HarmonyOS中更新系统。** 尚未确认能否正常更新。
+- **相机拍摄模式。** 人像、夜景和专业模式拍出的照片与普通拍照模式相同。
+- **HDR。** 可以开启，但仍在试验阶段。
+- **同时运行多个容器。** 可以创建多个容器，但同一时间只能运行一个。
+- **其他机型的固件。** 目前只测试过Pura 70 Pro+和MateBook Pro。
 
 ## 参与项目
 
