@@ -1,0 +1,103 @@
+package moe.n4tsu.ash.ui
+
+import android.Manifest
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import moe.n4tsu.ash.*
+import moe.n4tsu.ash.R
+import moe.n4tsu.ash.Job
+import droidmony.*
+import kotlinx.coroutines.*
+
+/** A new container, on pages of its own, one question on each: where its system comes from, which one, what it is called, and at last whether all is right. `from`: a container to copy. */
+@Composable fun CreatePage(from: Device?, back: () -> Unit, made: (Job) -> Unit) {
+    val l = LocalLive.current; val c = LocalContext.current; val home = androidx.activity.compose.LocalActivity.current as? Home; val scope = rememberCoroutineScope()
+    var way by rememberSaveable { mutableStateOf(if (from != null) "share" else "net") }; var offer by rememberSaveable { mutableStateOf(Firmware.offers.first().id) }; var url by rememberSaveable { mutableStateOf("") }; var name by rememberSaveable { mutableStateOf("") }
+    var src by rememberSaveable { mutableStateOf(from?.id ?: l.devices.firstOrNull()?.id ?: "") }; var data by rememberSaveable { mutableStateOf(from != null) }
+    var file by remember { mutableStateOf<Firm?>(null) }; var wrong by remember { mutableStateOf<String?>(null) }; var reading by remember { mutableStateOf(false) }; var mobile by remember { mutableStateOf(false) }
+    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u: Uri? -> if (u != null) { reading = true; wrong = null; file = null; scope.launch { try { file = withContext(Dispatchers.IO) { val f = Firm(Installer.name(c, u), uri = u); Firm(f.name, uri = u, pack = Firmware.look(f.source(c, { false }) { })) } } catch (e: Exception) { wrong = e.message ?: "$e" }; reading = false } } }
+    val net = Firmware.offers.firstOrNull { it.id == offer }; val source = l.device(src)
+    // what the choice comes to: the kind, a name to offer, the room it takes while it is made and afterwards; null: something is still missing
+    val pc = when (way) { "net" -> net?.kind == "pc"; "file" -> file?.pack?.offer?.kind == "pc"; else -> source?.pc == true }
+    val hint = when (way) { "net" -> net?.name ?: "HarmonyOS"; "file" -> file?.pack?.let { it.offer?.name ?: it.model.substringBefore(';') }?.ifEmpty { null } ?: "HarmonyOS"; else -> if (data) l.t("Copy of ${source?.name}", "${source?.name}のコピー", "${source?.name}的副本") else source?.conf?.get(Fleet.MODEL)?.ifEmpty { null } ?: "HarmonyOS" }.let { h -> var n = h; var i = 2; while (l.devices.any { it.name == n }) n = "$h ${i++}"; n }
+    val size by produceState(0L, way, src, data) { value = if (way == "share" && data) withContext(Dispatchers.IO) { Installer.size(c, java.io.File(Store.root(c, src), "data")) } else 0L }
+    val room = if (way == "share") (size + (400L shl 20)) to (size + (100L shl 20)) else if (way == "net" && net == null) Firmware.room("pc") else if (way == "file" && file == null) null else Firmware.room(if (pc) "pc" else "phone")
+    val enough = room == null || l.free == 0L || l.free > room.first; val ready = enough && when (way) { "net" -> net != null || NetSource.good(url); "file" -> file != null; else -> source != null && !(data && l.on(src)) }
+    fun go() { val n = name.trim().ifEmpty { hint }; if (way != "share") home?.ask(Manifest.permission.POST_NOTIFICATIONS); made(when (way) { "net" -> Installer.install(c, Firm(n, url = net?.url ?: url), n, net?.kind ?: "phone", l.say); "file" -> Installer.install(c, file!!, n, file!!.pack?.offer?.kind ?: "phone", l.say); else -> Installer.create(c, source!!, n, data, l.say) }) }
+    if (mobile) Sure(t("Download over mobile data?", "モバイル通信でダウンロードしますか？", "要使用移动数据下载吗？"), t("About ${Meter.size(net?.size ?: 0)} will be used. Wi-Fi is the better way.", "約${net?.let { Meter.size(it.size) } ?: "7〜12 GB"}を通信します。Wi-Fiの利用をおすすめします。", "将使用约${net?.let { Meter.size(it.size) } ?: "7～12 GB"}流量，建议使用Wi-Fi。"), t("Download", "ダウンロード", "下载"), close = { mobile = false }) { go() }
+
+    // one question at a time
+    val steps = if (way == "share") listOf("way", "source", "contents", "name", "check") else listOf("way", way, "name", "check"); var step by rememberSaveable { mutableIntStateOf(if (from != null) 2 else 0) }; val at = steps[step.coerceIn(steps.indices)]
+    val before = { if (step > 0) step-- else back() }; BackHandler(step > 0) { step-- }; val keyboard = LocalSoftwareKeyboardController.current
+    val next = when (at) { "net" -> net != null || NetSource.good(url); "file" -> file != null; "source" -> source != null; "contents" -> !(data && l.on(src)); "check" -> ready; else -> true }
+    fun forward() { keyboard?.hide(); if (at != "check") step++ else { val m = c.getSystemService(android.net.ConnectivityManager::class.java); if (way == "net" && m.isActiveNetworkMetered) mobile = true else go() } }
+    Steps(step, steps.size, { back() }, if (step > 0) ({ before() }) else null, next = { h -> Onward(if (at != "check") t("Next", "次へ", "下一步") else if (!enough) t("Not enough space", "空き容量が足りません", "可用空间不足") else t("Create", "作成", "创建"), h, if (at == "check" && enough) (if (way == "net") R.drawable.ic_download else R.drawable.ic_add) else null, next) { forward() } }) { i ->
+            when (steps[i.coerceIn(steps.indices)]) {
+                "way" -> Question(R.drawable.ic_layers, t("Where does the system come from?", "入手方法を選ぶ", "选择系统来源"), t("A container is one HarmonyOS of its own.", "コンテナ1つが、独立した1台になります。", "每个容器都是一台独立的HarmonyOS设备。")) { Group {
+                    pick(R.drawable.ic_download, l.t("Download from HUAWEI", "HUAWEIからダウンロード", "从HUAWEI下载"), l.t("The official package, from HUAWEI's server", "公式サーバーから直接取得します", "直接从官方服务器获取"), way == "net") { way = "net" }
+                    pick(R.drawable.ic_upload_file, l.t("A saved firmware", "保存済みのファームウェア", "已保存的固件"), l.t("Choose its zip file", "ダウンロード済みのzipを選びます", "选择已下载的zip文件"), way == "file") { way = "file" }
+                    if (l.devices.isNotEmpty()) pick(R.drawable.ic_content_copy, l.t("From a container", "作成済みのコンテナ", "已有的容器"), l.t("Shares its system, or copies all of it", "システムの共有、または複製", "共享系统，或完整复制"), way == "share") { way = "share" } } }
+                "net" -> Question(R.drawable.ic_download, t("Which HarmonyOS?", "機種を選ぶ", "选择机型"), t("A phone's fits this screen; a computer's has a desktop with windows.", "Puraは縦画面、MateBookは横画面です。", "Pura为竖屏，MateBook为横屏。")) {
+                    Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(12.dp)) { for (o in Firmware.offers) OfferCard(o, o.id == offer, Modifier.weight(1f).fillMaxHeight()) { offer = o.id } }
+                    Group { pick(R.drawable.ic_lan, l.t("Another address", "別のURLを使う", "使用其他网址"), l.t("A full package on a HUAWEI server", "HUAWEIサーバーの完全版パッケージ", "HUAWEI服务器上的完整软件包"), net == null) { offer = "" } }
+                    if (net == null) { val bad = url.isNotEmpty() && !NetSource.good(url); OutlinedTextField(url, { url = it.trim() }, Modifier.fillMaxWidth(), label = { Text("URL") }, placeholder = { Text("https://…/update_full_base.zip") }, isError = bad, supportingText = if (bad) { { Text(t("Only addresses of HUAWEI's servers (dbankcdn.com, hicloud.com, huawei.com)", "HUAWEIのサーバー（dbankcdn.com・hicloud.com・huawei.com）のURLだけ使えます", "只能使用HUAWEI服务器的网址（dbankcdn.com、hicloud.com、huawei.com）")) } } else null, shape = MaterialTheme.shapes.large, maxLines = 4) } }
+                "file" -> Question(R.drawable.ic_upload_file, t("Choose the zip", "zipを選ぶ", "选择zip文件"), t("The full package (update_full_base.zip). It stays as it is.", "完全版のパッケージ（update_full_base.zip）", "完整软件包（update_full_base.zip）。原文件不会改动。")) { val f = file
+                    Card({ if (!reading) choose.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(36.dp), colors = if (f != null) CardDefaults.cardColors(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer) else CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceBright)) { Box(Modifier.padding(24.dp)) { Head(if (reading) t("Reading…", "確認中…", "正在读取…") else if (f != null) hint0(f.pack!!) else t("Tap to choose", "タップして選ぶ", "点按选择"), if (f != null) "${f.pack!!.offer?.version ?: f.pack.version} · ${Meter.size(f.pack.packed)}\n${f.name}" else "", { if (reading) Busy(64.dp) else if (f != null) Face(pc, true) else Art(R.drawable.ic_folder, 64.dp) }) } }
+                    wrong?.let { Notice(R.drawable.ic_error, it, true) } }
+                "source" -> Question(R.drawable.ic_layers, t("Which container?", "元のコンテナを選ぶ", "选择源容器"), t("The new one uses its system files.", "選んだコンテナのシステムを使います。", "新容器将使用所选容器的系统。")) { Group { for (d in l.devices) { pick(if (d.pc) R.drawable.ic_laptop_mac else R.drawable.ic_phone_android, d.name, ("HarmonyOS " + d.conf[Fleet.VERSION]).trim(), d.id == src) { src = d.id } } } }
+                "contents" -> Question(R.drawable.ic_content_copy, t("What to copy", "コピーする範囲を選ぶ", "选择复制范围"), t("From “${source?.name}”", "「${source?.name}」を元に作ります。", "以“${source?.name}”为基础创建。")) { Group { pick(R.drawable.ic_add, l.t("System only", "システムのみ", "仅系统"), l.t("Starts with the setup guide", "初期設定から始めます", "从初始设置开始"), !data) { data = false }; pick(R.drawable.ic_content_copy, l.t("With apps and data", "アプリとデータも複製", "连同应用和数据"), l.t("As it is now, with its keys", "アカウントやセキュリティチップの鍵もコピーします", "账号和安全芯片的密钥也会一并复制"), data) { data = true } }
+                    if (data && l.on(src)) Notice(R.drawable.ic_warning, t("Switch “${source?.name}” off first.", "先に「${source?.name}」を終了してください。", "请先关闭“${source?.name}”。"), true) }
+                "name" -> Question(if (pc) R.drawable.ic_laptop_mac else R.drawable.ic_phone_android, t("What is it called?", "名前を付ける", "为容器命名"), t("Can be changed at any time.", "あとからいつでも変えられます。", "之后可以随时更改。")) { OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), placeholder = { Text(hint, style = MaterialTheme.typography.titleLarge) }, textStyle = MaterialTheme.typography.titleLarge, singleLine = true, shape = MaterialTheme.shapes.large, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next), keyboardActions = androidx.compose.foundation.text.KeyboardActions { forward() }) }
+                else -> Question(R.drawable.ic_check_circle, t("Create it like this?", "内容を確認", "确认内容"), if (way == "net") t("The download goes on with the screen off.", "ダウンロードは画面を消しても続きます。", "屏幕关闭后，下载也会继续。") else t("A moment, and it is there.", "進み具合は次の画面に出ます。", "下一页会显示进度。")) {
+                    Group { info(R.drawable.ic_sell, l.t("Name", "名前", "名称"), name.trim().ifEmpty { hint }); info(R.drawable.ic_layers, l.t("System", "システム", "系统"), when (way) { "net" -> net?.let { "${it.name}\n${it.version}" } ?: l.t("From an address", "指定したURL", "指定的网址"); "file" -> file?.pack?.let { hint0(it) + "\n" + (it.offer?.version ?: it.version) } ?: ""; else -> source?.name ?: "" }); if (way == "net") info(R.drawable.ic_download, l.t("Download", "ダウンロード", "下载"), net?.let { Meter.size(it.size) } ?: "—"); if (way == "share") info(R.drawable.ic_content_copy, l.t("Copied", "コピーする範囲", "复制范围"), if (data) l.t("With apps and data", "アプリとデータも複製", "连同应用和数据") else l.t("System only", "システムのみ", "仅系统")) }
+                    if (room != null) Room(room, l.free, enough) }
+            } }
+}
+private fun hint0(p: Pack) = p.offer?.name ?: p.model.substringBefore(';').ifEmpty { "HarmonyOS" }
+@Composable fun Notice(icon: Int, text: String, bad: Boolean = false) = Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, if (bad) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer) { Row(Modifier.padding(16.dp, 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Sign(icon); Text(text, style = MaterialTheme.typography.bodyMedium) } }
+
+@Composable private fun OfferCard(o: Offer, on: Boolean, modifier: Modifier, pick: () -> Unit) { val m = MaterialTheme.motionScheme; val s = MaterialTheme.colorScheme
+    val back by animateColorAsState(if (on) s.primaryContainer else s.surfaceBright, m.defaultEffectsSpec(), label = "offer"); val round by androidx.compose.animation.core.animateDpAsState(if (on) 40.dp else 24.dp, m.fastSpatialSpec(), label = "offer")
+    Card(pick, modifier, shape = RoundedCornerShape(round.coerceAtLeast(0.dp)), colors = CardDefaults.cardColors(back, if (on) s.onPrimaryContainer else s.onSurface)) { Column(Modifier.padding(20.dp), Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Face(o.kind == "pc", on, 64.dp); RadioButton(on, null) }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { Text(o.name, style = MaterialTheme.typography.titleLargeEmphasized); Text(o.version, style = MaterialTheme.typography.bodyMedium); Text(Meter.size(o.size), style = MaterialTheme.typography.bodyMedium) } } } }
+
+/** Free space, and what of it goes. */
+@Composable private fun Room(room: Pair<Long, Long>, free: Long, enough: Boolean) = Surface(Modifier.fillMaxWidth(), RoundedCornerShape(28.dp), if (enough) MaterialTheme.colorScheme.surfaceBright else MaterialTheme.colorScheme.errorContainer) { Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) { Sign(R.drawable.ic_storage); Spacer(Modifier.width(12.dp)); Text(if (enough) t("Space", "容量", "空间") else t("Not enough space", "空き容量が足りません", "可用空间不足"), Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized); Text(t("${Meter.size(free)} free", "空き ${Meter.size(free)}", "可用 ${Meter.size(free)}"), style = MaterialTheme.typography.bodyMedium) }
+    LinearProgressIndicator({ if (free <= 0) 0f else (room.first.toFloat() / free).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().height(8.dp), if (enough) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+    Text(t("${Meter.size(room.first)} while it is made, about ${Meter.size(room.second)} afterwards", "作成中に ${Meter.size(room.first)}、完成後は約 ${Meter.size(room.second)} を使います", "创建过程中占用${Meter.size(room.first)}，完成后约${Meter.size(room.second)}"), style = MaterialTheme.typography.bodyMedium) } }
+
+/** A container on its way: how far, how fast, which step. */
+@Composable fun JobPage(j: Job, back: () -> Unit, open: (String) -> Unit) { val l = LocalLive.current; val power = rememberPower(); var stop by remember { mutableStateOf(false) }; val s = MaterialTheme.colorScheme; val bad = j.error != null; val h = ButtonDefaults.MediumContainerHeight; val scope = rememberCoroutineScope()
+    if (stop) Sure(t("Stop?", "作成を中止しますか？", "要停止创建吗？"), t("What has been made so far is deleted.", "作成途中のファイルは削除されます。", "已创建的部分会被删除。"), t("Stop", "中止する", "停止创建"), true, { stop = false }) { j.stop = true }
+    LaunchedEffect(j.done) { if (j.done) l.look() }
+    Page(j.title, back, if (j.big) t("Creating the container", "コンテナの作成", "正在创建容器") else null) { p -> Column(p) {
+        val fore = if (bad) s.onErrorContainer else s.onPrimaryContainer
+        Surface(Modifier.fillMaxWidth(), RoundedCornerShape(36.dp), if (bad) s.errorContainer else s.primaryContainer) { Column(Modifier.padding(24.dp).fillMaxWidth(), Arrangement.spacedBy(20.dp)) {
+            if (j.running) Row(verticalAlignment = Alignment.CenterVertically) { Ring(j.whole, 112.dp); Spacer(Modifier.width(24.dp)); Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) { Text(if (j.waiting) t("Waiting for the network", "通信の回復を待っています", "正在等待网络恢复") else jobLeft(j) ?: jobLine(j), style = MaterialTheme.typography.headlineSmallEmphasized); if (j.speed > 0) Text("${Meter.size(j.speed)}/s", style = MaterialTheme.typography.bodyLarge) } }
+            else Head(if (j.done) t("Ready", "作成しました", "创建完成") else if (j.error == "stopped") t("Stopped", "中止しました", "已停止") else t("Could not be created", "作成できませんでした", "创建失败"), if (j.error == "stopped") "" else j.error ?: t("Can be started now", "すぐに起動できます", "现在就可以启动"), { if (bad) Sign(R.drawable.ic_error, modifier = Modifier.size(48.dp)) else Face(j.pc, true) })
+            if (j.running) StepList(j.steps, j.step) { if (it == j.step) j.detail.ifEmpty { null } else null }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { val d = j.device?.let { l.device(it) }
+                if (j.running) FilledTonalButton({ stop = true }, modifier = Modifier.weight(1f).heightIn(h), enabled = !j.stop, shapes = ButtonDefaults.shapesFor(h)) { Sign(R.drawable.ic_close); Spacer(Modifier.width(8.dp)); Text(if (j.stop) t("Stopping…", "中止しています…", "正在停止…") else t("Stop", "中止", "停止")) }
+                else if (j.done && d != null) { Button({ power.start(d.id) }, modifier = Modifier.weight(1f).heightIn(h), shapes = ButtonDefaults.shapesFor(h)) { Sign(R.drawable.ic_play_arrow); Spacer(Modifier.width(8.dp)); Text(t("Start", "起動", "启动")) }; FilledTonalButton({ open("device/${d.id}") }, modifier = Modifier.heightIn(h), shapes = ButtonDefaults.shapesFor(h)) { Text(t("Open", "詳細", "详情")) } }
+                else { j.again?.takeIf { bad }?.let { a -> Button({ Installer.jobs.remove(j); val n = a(); open("job/${n.number}") }, modifier = Modifier.weight(1f).heightIn(h), shapes = ButtonDefaults.shapesFor(h)) { Sign(R.drawable.ic_refresh); Spacer(Modifier.width(8.dp)); Text(t("Try again", "もう一度", "重试")) } }; FilledTonalButton({ Installer.jobs.remove(j); back() }, modifier = Modifier.heightIn(h), shapes = ButtonDefaults.shapesFor(h)) { Text(t("Close", "閉じる", "关闭")) } } }
+        } }
+        if (j.running && j.big) Notice(R.drawable.ic_info, t("Goes on with the screen off or in another app. A notification shows how far it is.", "画面を消したり、ほかのアプリを使ったりしていても続きます。進み具合は通知でも見られます。", "关闭屏幕或使用其他应用时也会继续。可以在通知中查看进度。"))
+        if (j.log.isNotEmpty()) Group(t("Log", "ログ", "日志")) { for (x in j.log.takeLast(20)) info(null, x, "") }
+    } } }
