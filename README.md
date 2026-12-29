@@ -25,7 +25,7 @@ Droidmony starts HUAWEI's own HarmonyOS 7 on your Android phone. Its programs ru
 - **Several containers.** Keep the phone's and the desktop's HarmonyOS side by side, each with its own apps and data.
 - **GPU graphics.** The interface, its glass effects and WebGL are drawn by the phone's GPU, on 120 Hz screens too.
 - **Sound and cameras.** HarmonyOS uses the phone's speaker, microphone and cameras.
-- **In step with your phone.** Network, SIM status, battery, clock and time zone follow Android.
+- **In step with your phone.** Network, SIM status, battery, screen brightness, clock and time zone follow Android.
 - **Install `.hap` apps.** Unsigned ones too: Droidmony signs them on the phone.
 - **Change what is inside.** Edit the model and serial number, open a root shell, read the logs, or start HUAWEI's own recovery.
 - **Three-finger menu.** Swipe down for the on-screen PC keyboard, the performance overlay and power options. A button on the screen can open it too.

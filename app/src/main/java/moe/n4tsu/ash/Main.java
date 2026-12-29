@@ -12,7 +12,7 @@ import java.util.*;
 /** Starts HarmonyOS' init in the runtime (libmsh.so, an ordinary program in the app's library folder) and shows its screen (libscreen.so). */
 public class Main extends Activity implements SurfaceHolder.Callback, View.OnTouchListener {
   static { System.loadLibrary("screen"); System.loadLibrary("cam"); }
-  static native int listen(long magic); static native void surface(Object surface, int w, int h, int hz, int dpi, int panelW, int panelH, int rotation); static native long frames(); static native int asleep(); static native void cameras(String look); static native void forget(); static native void lies(int degrees); static native long hold(boolean asleep); static native void shot(long held, int[] to, int w, int h); static native long pulse(); static native void unseen(boolean on); static native int vibNext(int[] out, int cap);
+  static native int listen(long magic); static native void surface(Object surface, int w, int h, int hz, int dpi, int panelW, int panelH, int rotation); static native long frames(); static native int asleep(); static native int brightness(); static native void cameras(String look); static native void forget(); static native void lies(int degrees); static native long hold(boolean asleep); static native void shot(long held, int[] to, int w, int h); static native long pulse(); static native void unseen(boolean on); static native int vibNext(int[] out, int cap);
   static android.content.Context appCtx;
   static int torch(int cam, float level) {
     try {
@@ -93,6 +93,17 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
       if (asleep) { /* HarmonyOS darkens its screen before it goes off: made as light again as it was */ int[] c = new int[256]; for (int v : p) c[Math.max(v >> 16 & 255, Math.max(v >> 8 & 255, v & 255))]++; int top = 255, many = 0; while (top > 24 && (many += c[top]) < p.length / 100) top--; if (top < 200) for (int i = 0; i < p.length; i++) { int v = p[i]; p[i] = 0xff000000 | Math.min(255, (v >> 16 & 255) * 235 / top) << 16 | Math.min(255, (v >> 8 & 255) * 235 / top) << 8 | Math.min(255, (v & 255) * 235 / top); } }
       synchronized (Main.class) { File f = Store.picture(this, id), x = new File(f.getPath() + ".new"); try (OutputStream o = new FileOutputStream(x)) { android.graphics.Bitmap.createBitmap(p, w, n, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, o); } catch (IOException e) { return; } x.renameTo(f); } }).start(); }
   // HarmonyOS' screen in small in Droidmony's pages: HarmonyOS draws into the page's own surface while this one is not seen, so nothing is copied. While this one is seen there is no other.
+  // One brightness for both (shared Glow): Android's goes to HarmonyOS through dev/msh/brightness, HarmonyOS' slider changes this window only.
+  static final droidmony.Glow both = new droidmony.Glow(); static volatile float glow = -1; static boolean glows;
+  final android.database.ContentObserver sky = new android.database.ContentObserver(h) { public void onChange(boolean self) { sky(); } };
+  void sky() {
+    try { int id = android.content.res.Resources.getSystem().getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android"), most = id == 0 ? 255 : Math.max(1, getResources().getInteger(id));
+      int had = android.provider.Settings.System.getInt(getContentResolver(), "screen_brightness"), n; synchronized (both) { n = both.android(Math.min(1f, had / (float) most), SystemClock.elapsedRealtime()); if (had != level) { level = had; glow = -1; } }
+      File d = new File(root, "dev/msh"), f = new File(d, "brightness"); d.mkdirs(); if (!Store.read(f).equals("" + n)) put(f, "" + n); glow(); }
+    catch (Exception e) { android.util.Log.w("msh", "brightness", e); } }
+  static int level = -1;
+  void glow() { WindowManager.LayoutParams p = getWindow().getAttributes(); if (p.screenBrightness != glow) { p.screenBrightness = glow; getWindow().setAttributes(p); } }
+  static synchronized void follow() { if (glows) return; glows = true; Thread t = new Thread(() -> { while (true) { int v = brightness(); synchronized (both) { glow = both.harmony(v, SystemClock.elapsedRealtime()); } Main m = now; if (m != null) m.h.post(m::glow); SystemClock.sleep(16); /* it comes in many small steps */ } }, "brightness"); t.setDaemon(true); t.start(); }
   static volatile Main now; static int panelW, panelH, dots; static int whose; /* 1: this window's, 2: the page's */ static boolean seen; static final Object turnOf = new Object();
   Panel panel; int natural, pose = -1; OrientationEventListener orientation;
   void posture(int r) {
@@ -115,11 +126,12 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
       }));
     }
   };
-  protected void onStart() { super.onStart(); way(); synchronized (turnOf) { now = this; seen = true; }
+  protected void onStart() { super.onStart(); way(); follow(); sky(); getContentResolver().registerContentObserver(android.provider.Settings.System.getUriFor("screen_brightness"), false, sky); synchronized (turnOf) { now = this; seen = true; }
     getSystemService(DisplayManager.class).registerDisplayListener(displays, h);
     if (orientation != null && orientation.canDetectOrientation()) orientation.enable();
   }
   protected void onStop() {
+    getContentResolver().unregisterContentObserver(sky);
     if (orientation != null) orientation.disable();
     getSystemService(DisplayManager.class).unregisterDisplayListener(displays);
     super.onStop(); synchronized (turnOf) { seen = false; }

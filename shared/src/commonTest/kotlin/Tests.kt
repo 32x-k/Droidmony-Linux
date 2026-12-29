@@ -6,6 +6,20 @@ import kotlin.test.*
 
 class Tests {
 
+    @Test fun glow() {
+        val g = Glow(); fun panel(n: Int) = n * Glow.FULL / 255
+        assertEquals(143, g.android(143 / 255f, 0)); assertEquals(1, Glow().android(0f, 0)); assertEquals(255, Glow().android(1f, 0))
+        assertEquals(-1f, g.harmony(panel(255), 5000)) // what it had kept is brighter than Android
+        for (i in 0..10) assertEquals(-1f, g.harmony(panel(255 - i * 112 / 10), 20000L + i * 16)) // it follows
+        assertEquals(.5f, g.harmony(Glow.FULL / 2, 30000), .001f) // its slider
+        assertEquals(.01f, g.harmony(45, 30016)); assertEquals(-1f, g.harmony(0, 40000)); assertEquals(.01f, g.harmony(45, 41000))
+        g.android(143 / 255f, 42000); assertEquals(.01f, g.harmony(46, 42016)) // no change in Android
+        g.android(200 / 255f, 50000); for (i in 0..9) assertEquals(-1f, g.harmony(panel(20 * i + 20), 50100L + i * 16)) // Android's slider
+        assertEquals(1f, g.harmony(Glow.FULL, 60000)); assertEquals(-1f, g.harmony(panel(200), 60100)) // moved, and back
+        assertEquals(-1f, g.harmony(-1, 70000)); assertEquals(-1f, g.harmony(panel(90), 72000)); assertEquals(-1f, g.harmony(panel(200), 90000)) // started again
+        g.android(100 / 255f, 200000); assertEquals(-1f, g.harmony(panel(200), 200100)); assertEquals(.1f, g.harmony(Glow.FULL / 10, 210000), .001f) // a system that does not follow: its slider still works
+    }
+
     @Test fun panel() {
         val corners = listOf(0 to 0, 1199 to 0, 1199 to 2669, 0 to 2669)
         for (r in 0..3) {
