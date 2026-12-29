@@ -351,6 +351,15 @@
     <string name="all">全部</string>
     <string name="none">無</string>
     <string name="packages_without_a_signature_work">未簽章的 HAP 也可以安裝。安裝前，Droidmony 會自動為它簽章。</string>
+    <string name="keep_original_signature">保留原本的簽章</string>
+    <string name="keep_original_signature_note">已簽署的 HAP 安裝失敗時不重新簽署，直接顯示原因。</string>
+    <string name="import_trusted_ca">匯入信任的根 CA 憑證</string>
+    <string name="import_trusted_ca_note">只接受公開的 .cer/.pem 憑證，重新啟動 HarmonyOS 後生效。</string>
+    <string name="ca_imported_restart">已匯入 CA（%1$s）。重新啟動 HarmonyOS 後生效。</string>
+    <string name="original_signature_kept_failed">已保留原本的簽章（未重新簽署）。</string>
+    <string name="original_signature_kept_profile_hint">已保留原本的簽章（未重新簽署）。憑證、Profile 或 UDID 不符：請將容器的 UDID 加入 Profile，或改用 Release 簽章。</string>
+    <string name="original_signature_kept_delivery_devmode">已保留原本的簽章（未重新簽署）。UDID 檢查已通過，但簽章 Profile 傳送失敗（9568404）。開發人員模式未開啟：請在「系統」→「開發人員模式」開啟，重新啟動 HarmonyOS 後再試。</string>
+    <string name="original_signature_kept_delivery_hint">已保留原本的簽章（未重新簽署）。UDID 檢查已通過，但簽章 Profile 傳送失敗（9568404）。</string>
 
     <!-- ==== Files ==== -->
 
