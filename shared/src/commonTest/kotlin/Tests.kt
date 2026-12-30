@@ -217,4 +217,90 @@ class Tests {
 
     @Test fun licencesAreReadAndFlow() { val p = Licences.read("# x\n= @inside\nMesa|26|MIT|A, B|https://x|mesa.txt|@mesa\n\n= @libraries\n"); assertEquals(2, p.size); assertEquals("@inside", p[0].name); assertEquals("@mesa", p[0].list[0].about); assertEquals("mesa.txt", p[0].list.single().file); assertTrue(p[1].list.isEmpty())
         assertEquals(listOf("GNU GPL\nVersion 3", "The licenses for most software are designed to take away your freedom"), Licences.flow("      GNU GPL\n   Version 3\n\n  The licenses for most software are designed to take away your\nfreedom\n")) }
+
+    @Test fun wifiScan() {
+        assertEquals(0, WifiScan.secFromFlags("[ESS]"))
+        assertEquals(1, WifiScan.secFromFlags("[WEP][ESS]"))
+        assertEquals(2, WifiScan.secFromFlags("[WPA2-PSK-CCMP][ESS]"))
+        assertEquals(3, WifiScan.secFromFlags("[WPA2-EAP/SHA1-CCMP][ESS]"))
+        assertEquals(4, WifiScan.secFromFlags("[WPA2-PSK+SAE-CCMP][ESS]"))
+        assertEquals(6, WifiScan.secFromFlags("[OWE-CCMP][ESS]"))
+        assertEquals("open", WifiScan.cmdSecArg(0))
+        assertEquals("owe", WifiScan.cmdSecArg(6))
+        assertEquals("wpa3", WifiScan.cmdSecArg(4))
+        assertEquals("wep", WifiScan.cmdSecArg(1))
+        assertEquals("wpa2", WifiScan.cmdSecArg(2))
+
+        val hex64 = "0123456789abcdef".repeat(4)
+        assertTrue(WifiScan.isPlaceholderSecret("msh-no-password"))
+        assertFalse(WifiScan.isPlaceholderSecret("real-password"))
+        assertTrue(WifiScan.isRawHexPsk(hex64))
+        assertFalse(WifiScan.isRawHexPsk(hex64.drop(1)))
+        assertFalse(WifiScan.isRawHexPsk(hex64.drop(1) + "g"))
+        assertTrue(WifiScan.validSecret(0, ""))
+        assertTrue(WifiScan.validSecret(6, ""))
+        assertFalse(WifiScan.validSecret(2, "msh-no-password"))
+        assertFalse(WifiScan.validSecret(2, "short"))
+        assertTrue(WifiScan.validSecret(2, "12345678"))
+        assertTrue(WifiScan.validSecret(2, hex64))
+        assertTrue(WifiScan.validSecret(4, "abc"))
+        assertFalse(WifiScan.validSecret(4, ""))
+        assertFalse(WifiScan.validSecret(1, "msh-no-password"))
+        assertTrue(WifiScan.validSecret(1, "12345"))
+
+        val cjk = "测试网络名称超长一二三四五六"
+        val truncated = WifiScan.cleanSsid(cjk)
+        assertTrue(truncated.encodeToByteArray().size <= 32)
+        assertTrue(cjk.startsWith(truncated))
+        assertEquals("a b c", WifiScan.cleanSsid("a\tb\nc"))
+
+        val formatted = WifiScan.formatScan(listOf(
+            WifiScan.Ap("Weak", "aa:bb:cc:dd:ee:01", 2412, -75, 2, 4),
+            WifiScan.Ap("BadZero", "00:00:00:00:00:00", 2412, -30, 2, 4),
+            WifiScan.Ap("Strong", "AA:BB:CC:DD:EE:02", 5180, -42, 4, 6),
+            WifiScan.Ap("StrongDup", "aa:bb:cc:dd:ee:02", 5180, -60, 4, 6),
+            WifiScan.Ap("BadFreq", "aa:bb:cc:dd:ee:03", 0, -50, 0, 0)
+        ))
+        assertEquals(
+            "aa:bb:cc:dd:ee:02\t5180\t-42\t4\t6\tStrong\n" +
+            "aa:bb:cc:dd:ee:01\t2412\t-75\t2\t4\tWeak\n",
+            formatted
+        )
+
+        val parsed = WifiScan.parseCmdScanResults("""
+            BSSID              Frequency  RSSI  Age(sec)  SSID                                 Flags
+            11:22:33:44:55:66  5180       -48   1.23      My [5G] Home                         [WPA2-PSK-CCMP][ESS]
+            aa:bb:cc:dd:ee:ff  2437       -62   2.50      客厅 Wi-Fi                           [WPA2-SAE-CCMP][ESS]
+            00:11:22:33:44:55  2412       -70   0.50      Open Cafe                            [ESS]
+            32:**:**:**:a0:a8  5745       -55   1.00      Masked AP                            [WPA2-PSK-CCMP][ESS]
+            00:07:46:70:08:df  5200       -87(0:-92/1:-89)  2.062  Skyworth6676                [WPA2-PSK-CCMP-128][RSN-PSK-CCMP-128][ESS]
+            da:31:2c:73:78:b1  5200       -86(0:-88/1:-90)  2.113                              [WPA2-PSK-CCMP-128][RSN-PSK+SAE-CCMP-128][ESS][MFPC]
+            b6:6b:11:32:47:e3  5745       -71(0:-72/1:-81)  2.552  智慧平板显示终端              [WPA2-PSK-CCMP-128][RSN-PSK-CCMP-128][ESS]
+        """.trimIndent())
+        assertEquals(6, parsed.size)
+        assertEquals(WifiScan.Ap("My [5G] Home", "11:22:33:44:55:66", 5180, -48, 2, 5), parsed[0])
+        assertEquals(WifiScan.Ap("客厅 Wi-Fi", "aa:bb:cc:dd:ee:ff", 2437, -62, 4, 4), parsed[1])
+        assertEquals(WifiScan.Ap("Open Cafe", "00:11:22:33:44:55", 2412, -70, 0, 4), parsed[2])
+        assertEquals("Masked AP", parsed[3].ssid)
+        assertTrue(WifiScan.validBssid(parsed[3].bssid))
+        assertTrue(WifiScan.isSyntheticBssid(parsed[3].bssid))
+        assertFalse(WifiScan.isSyntheticBssid("00:07:46:70:08:df"))
+        assertTrue(WifiScan.isSyntheticBssid("02:00:00:00:00:00"))
+        assertEquals(WifiScan.Ap("Skyworth6676", "00:07:46:70:08:df", 5200, -87, 2, 5), parsed[4])
+        assertEquals(WifiScan.Ap("智慧平板显示终端", "b6:6b:11:32:47:e3", 5745, -71, 2, 5), parsed[5])
+
+        val status = WifiScan.parseCmdStatus("""
+            Wifi is enabled
+            ==== ClientModeManager instance: ConcreteClientModeManager{id=1 iface=wlan1 role=ROLE_CLIENT_SECONDARY} ====
+            Wifi is not connected
+            ==== ClientModeManager instance: ConcreteClientModeManager{id=2 iface=wlan0 role=ROLE_CLIENT_PRIMARY} ====
+            Wifi is connected to "Home 5G"
+            WifiInfo: SSID: "Home 5G", BSSID: 32:**:**:**:a0:a8, Security type: 4, Supplicant state: COMPLETED, Wi-Fi standard: 11ax, RSSI: -51, Link speed: 866Mbps, Frequency: 5180MHz
+        """.trimIndent())
+        assertEquals(
+            "ssid=Home 5G\nbssid=02:00:00:00:00:00\nrssi=-51\nfreq=5180\nspeed=866\nsecurity=4\nstandard=6\n",
+            status
+        )
+        assertEquals("", WifiScan.parseCmdStatus("Wifi is enabled\nWifi is not connected\n"))
+    }
 }
