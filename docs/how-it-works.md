@@ -81,6 +81,8 @@ Time and time zone, battery and charging, Wi-Fi and mobile network with the arro
 
 **Volume.** The volume keys go to HarmonyOS, which shows its own bar and keeps its own volume; Android's media volume is only the upper limit. The switch in Droidmony gives the keys back to Android.
 
+**Notifications.** `msh_notes` (`drivers/helpers/notes.cc`) subscribes to them in HarmonyOS and writes each into a file in `/dev/msh/notes`; the app shows it as one of Android's (`Notices.kt`), with the name and icon of the HarmonyOS app and a channel for each app. A tap opens in HarmonyOS what the notification leads to, and one that is swiped away goes there too. Sound and vibration come from HarmonyOS alone. The container's page "System" has a switch for it.
+
 **Brightness.** HarmonyOS always takes over Android's: the app writes it to `/dev/msh/brightness`, and `msh_follow` sets it in HarmonyOS. HarmonyOS' own slider changes only the brightness of Droidmony's window, so Android's setting stays as it is and no permission is needed; that lasts until Android's brightness changes again. What HarmonyOS asks of its panel comes through the composer (`D_LIGHT`), also while it follows Android; `Glow.kt` tells the two apart.
 
 **Droidmony Tools.** An app for HarmonyOS (`harmony/`) that every container gets at its first start; once uninstalled it stays away, and the container's page "Apps" brings it back. It installs HAP, HSP and APP packages and changes the system's files. It does neither itself: it puts a question into its own folder, and Droidmony on Android answers (`Inside.kt`), with the same code as its own pages, so the first version of a changed system file is kept. No other package may be installed under this app's name, and the security chip's secrets stay closed.
