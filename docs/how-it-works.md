@@ -129,7 +129,7 @@ Time and time zone, battery and charging, Wi-Fi and mobile network with the arro
 * **OpenGL ES** for the web engine is Mesa's zink on top of the same Vulkan driver.
 
 ## Camera and films
-* `drivers/camera/camera.cc` is HarmonyOS' camera driver, `native/camera.cc` takes the pictures with Android's Camera2: ultra wide, wide, telephoto and front, 10x to 100x by cutting out the middle.
+* `drivers/camera/camera.cc` is HarmonyOS' camera driver, `native/camera.cc` takes the pictures with Android's Camera2: ultra wide, wide, telephoto and front, 10x to 100x by cutting out the middle. Android tells apps of one camera on the back, which may lack lenses; if another one has the same lenses and more and can be opened, that one is taken.
 * The colours are Droidmony's own look in the style of XMAGE, not Huawei's processing. Portrait, night and pro mode take the same pictures as photo mode; sizes the phone does not have are scaled.
 * A photo is made of up to eight pictures taken right after each other (`native/merge.h`), without the noise reduction and sharpening of the phone's camera. They are laid over each other in tiles of 64 points and averaged; what moved in between is left out. With the flash it is one picture.
 * **Colour styles** (`drivers/camera/style.h`): the styles of HUAWEI's camera app (original, vivid, bright, black and white, nature, film, cinema, anime) with their sliders for warmth, saturation and tone. Tables, networks and rules are read from the firmware (`/chip_prod/etc/camera/cnnmodel/xtcode`, `libXTcode.so`) when a style is chosen. The CPU runs the networks, about 35 ms every three seconds on a Snapdragon 8 Gen 3. Not told to them: how bright the scene is and where faces are.
