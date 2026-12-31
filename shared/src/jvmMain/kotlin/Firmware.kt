@@ -10,7 +10,9 @@ import java.security.MessageDigest
 import java.util.zip.Inflater
 
 /** An update package as HUAWEI's server offers it. */
-class Offer(val id: String, val name: String, val version: String, val kind: String, val model: String, val url: String, val size: Long)
+class Offer(val id: String, val name: String, val version: String, val kind: String, val model: String, val url: String, val size: Long, private val takes: Pair<Long, Long>? = null) {
+    val room get() = takes ?: Firmware.room(kind)
+}
 
 /** Where a package comes from: a file, or a server. Both can be read from any place. */
 interface Source : Closeable { val size: Long; fun open(at: Long): InputStream
@@ -87,6 +89,7 @@ object Firmware {
     private const val HOST = "https://update.dbankcdn.com/download/data/pub_13/HWHOTA_hota_900_9"
     val offers = listOf(
         Offer("pura70-7.0.0.130", "Pura 70 Pro+", "7.0.0.130 SP6", "phone", "HBN-AL00;HBN-AL10;HBN-AL80", "$HOST/58/v3/i9vidU6KR1WWqSBqAhrgtw/full/update_full_base.zip", 7117321302),
+        Offer("matex7-7.0.0.130", "Mate X7", "7.0.0.130 SP6", "phone", "DEL-AL10", "$HOST/45/v3/np2msPOIRNaYir9iaWJM6A/full/update_full_base.zip", 15612782605, 19_500_000_000L to 17_000_000_000L),
         Offer("matebook-7.0.0.105", "MateBook Pro", "7.0.0.105 SP10", "pc", "HAD-W24", "$HOST/b3/v3/1T3Rl5lJSrmu4ysms3HOZw/full/update_full_base.zip", 11960779168),
         Offer("matepadair-7.0.0.130", "MatePad Air", "7.0.0.130 SP12", "tablet", "WKI-W10;WKI-W10G", "$HOST/22/v3/rhUs9CwYR0GsTP1D4ryFIg/full/update_full_base.zip", 9829385556),
     )
@@ -206,7 +209,7 @@ object Firmware {
         metaFile.delete()
         return pack
     }
-    /** Room it takes while it is made, and afterwards: measured with the first two above; for the tablet the sum of its files, and some to spare. */
+    /** Room it takes while it is made, and afterwards: measured with the Pura and the MateBook; for the tablet, and for the Mate X7 in its line above, the sum of the files and some to spare. */
     fun room(kind: String): Pair<Long, Long> = when (kind) { "pc" -> 21_500_000_000 to 12_500_000_000; "tablet" -> 16_000_000_000 to 14_000_000_000; else -> 13_000_000_000 to 11_500_000_000 }
 
     private fun InputStream.full(n: Int): ByteArray { val b = ByteArray(n); var k = 0; while (k < n) { val r = read(b, k, n - k); if (r < 0) throw EOFException("the package is cut off"); k += r }; return b }
@@ -289,6 +292,8 @@ object Firmware {
         val hosts = "vendor/etc/init.msh.cfg"; val before = if (sure) null else way(hosts)?.let { if (it.isFile) it.readText() else null }
         ear.at(Upgrade.Part.KEEP, 0, 0); if (sure) for (p in now) if (p !in was) away(p, false)
         save(was + now); var n = 0; for (t in tops) mine().use { lay(it, t, root) { p -> if (p in now) ear.at(Upgrade.Part.FILES, minOf(++n, now.size), now.size); way(p) } }; ear.at(Upgrade.Part.LIBRARY, 0, 0)
+        // HUAWEI's names for camera settings of its own. The Mate X7's are built for SVE, which few Android phones have: every program that lists the cameras ends there, the home screen first. Without the file they go on without these names
+        val names = "vendor/lib64/passthrough/libcamera_vendor_tag_service_1.0.z.so"; if (sure) (File(aside, names).takeIf { it.isFile } ?: way(names)?.takeIf { it.isFile && it.path.startsWith(root.path + "/") })?.let { if (sve(it.readBytes())) { now += names; save(now + was); away(names, false) } }
         // Only the window managers' motion plugin. Other clients still get the firmware's motion agent. A tablet needs it too: it stays on its side, whatever the phone's sensors say.
         val sdk = "system/lib64/platformsdk"; val rotation = "$sdk/libmsh_rotation.z.so"
         if (kind != "pc" && rotation in now) {
@@ -328,6 +333,8 @@ object Firmware {
         fun amend(p: String, change: (ByteArray) -> ByteArray) { val f = way(p) ?: return; if (!f.isFile) return; if (sure) away(p, true); val o = File(aside, p); val b = change((if (o.isFile) o else f).readBytes()); put(f, f.canExecute()) { it.write(b) } }
         val musl = "system/lib/ld-musl-aarch64.so.1"; File(aside, musl).let { o -> if (!o.isFile) { val f = File(root, musl); o.parentFile.mkdirs(); val b = pristine(f.readBytes()); put(o, true) { it.write(b) } } }
         val (l, s) = library(File(aside, musl).readBytes(), numbers["entry"]!!.trim().removePrefix("0x").toLong(16), Regex("X\\((\\d+)\\)").findAll(numbers["calls"]!!).map { it.groupValues[1].toInt() }.toSet()); put(File(root, "$musl.stubs"), false) { it.write(s) }; put(File(root, musl), true) { it.write(l) }
+        // a phone that folds has only its outer screen here: with the unfolded one's entries the camera app ends at its start
+        val profiles = "sys_prod/etc/camera/CameraProfiles.json"; if (File(aside, profiles).isFile || way(profiles)?.let { it.isFile && it.readText().let { s -> folded(s) != s } } == true) amend(profiles) { folded(String(it)).toByteArray() }
         amend("vendor/etc/audio/audio_policy_config.xml") { sound(String(it)).toByteArray() }
         for (p in was - now) { val o = File(aside, p); val f = way(p) ?: continue; if (there(o)) java.nio.file.Files.move(o.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) else if (there(File(root, p)) && f.path.startsWith(root.path + "/")) f.delete() }
         amend("system/etc/init/resource_schedule_service.cfg") { bare(String(it)).toByteArray() }
@@ -336,6 +343,15 @@ object Firmware {
         if (theirs != null) way(hosts)?.takeIf { it.isFile }?.let { f -> val b = hosts(theirs, f.readText(), pc).toByteArray(); put(f, false) { it.write(b) } }
         save(now)
     }
+
+    /** The camera app's list of sizes without the entries for the unfolded phone (state 1), where a camera has some for the folded one (2) as well. */
+    @Suppress("UNCHECKED_CAST") internal fun folded(s: String): String { val d = try { Json.parse(s) as Map<String, Any?> } catch (e: Exception) { return s }; val all = d["cameraCapability"] as? List<Map<String, Any?>> ?: return s
+        fun state(x: Any?) = (x as? Map<String, Any?>)?.get("foldState")?.toString()
+        val left = all.map { c -> val l = c["cameraTypeData"] as? List<Any?>; if (l == null || l.none { state(it) == "2" } || l.none { state(it) == "1" }) c else LinkedHashMap(c).also { it["cameraTypeData"] = l.filter { x -> state(x) != "1" } } }
+        return if (left == all) s else Json.write(LinkedHashMap(d).also { it["cameraCapability"] = left }) }
+
+    /** Whether a program or library uses SVE: such code asks for the length of the registers first (CNTW). */
+    internal fun sve(b: ByteArray): Boolean { for (i in 0..b.size - 4 step 4) if (b[i + 3].toInt() == 0x04 && b[i + 2].toInt() and 0xff == 0xa0 && b[i + 1].toInt() and 0xff == 0xe3 && b[i].toInt() and 0xe0 == 0xe0) return true; return false }
 
     /** The sums of what Droidmony has laid into a container or changed in it, by path. Where the user has a version of their own, Droidmony's is meant (`edited`); what belongs to another container is left out. */
     fun sums(dir: File, edited: File?): Map<String, String> { val root = File(dir, "root"); val r = java.util.TreeMap<String, String>()

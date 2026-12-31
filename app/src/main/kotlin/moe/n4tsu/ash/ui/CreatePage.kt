@@ -77,7 +77,7 @@ import kotlinx.coroutines.*
     val hint = when (way) { "net" -> net?.name ?: cachedHit?.pack?.let { hint0(it) } ?: "HarmonyOS"; "file" -> file?.pack?.let { it.offer?.name ?: it.model.substringBefore(';') }?.ifEmpty { null } ?: "HarmonyOS"; else -> if (data) l.t(R.string.copy_of, source?.name) else source?.conf?.get(Fleet.MODEL)?.ifEmpty { null } ?: "HarmonyOS" }.let { h -> var n = h; var i = 2; while (l.devices.any { it.name == n }) n = "$h ${i++}"; n }
     val size by produceState(0L, way, src, data) { value = if (way == "share" && data) withContext(Dispatchers.IO) { Installer.size(c, java.io.File(Store.root(c, src), "data")) } else 0L }
 
-    val baseRoom = if (way == "share") (size + (400L shl 20)) to (size + (100L shl 20)) else if (way == "net" && net == null && cachedHit == null) Firmware.room("pc") else if (way == "file" && file == null) null else Firmware.room(kind)
+    val baseRoom = if (way == "share") (size + (400L shl 20)) to (size + (100L shl 20)) else if (way == "net" && net == null && cachedHit == null) Firmware.room("pc") else if (way == "file" && file == null) null else (if (way == "net") cachedHit?.pack?.offer ?: net else file?.pack?.offer)?.room ?: Firmware.room(kind)
     val zipTotal = net?.size ?: partialHit?.total ?: if (kind == "pc") 12_000_000_000L else 7_100_000_000L
     val extraZipPeak = if (way == "net" && keepZip && cachedHit == null) maxOf(0L, zipTotal - (partialHit?.downloaded ?: 0L)) else 0L
     val extraZipKept = if (way == "net" && keepZip && cachedHit == null) zipTotal else 0L
