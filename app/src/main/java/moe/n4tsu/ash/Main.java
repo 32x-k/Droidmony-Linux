@@ -12,7 +12,7 @@ import java.util.*;
 /** Starts HarmonyOS' init in the runtime (libmsh.so, an ordinary program in the app's library folder) and shows its screen (libscreen.so). */
 public class Main extends Activity implements SurfaceHolder.Callback, View.OnTouchListener {
   static { System.loadLibrary("screen"); System.loadLibrary("cam"); }
-  static native int listen(long magic); static native void screen(int which, int w, int h, int hz, int dpi); static native void surface(int which, Object surface, int w, int h, int hz, int dpi, int panelW, int panelH, int rotation); static native long frames(); static native int asleep(); static native int brightness(); static native void cameras(String look); static native void forget(); static native void lies(int degrees, boolean tablet); static native long hold(boolean asleep); static native long layer(long held, int i, int[] to); static native boolean drop(long held); static native long shown(); static native void shot(long held, int[] to, int w, int h); static native long pulse(); static native void unseen(boolean on); static native int vibNext(int[] out, int cap); static native void senCatalog(int[] types, float[] ranges, float[] res, float[] powers, int[] minUs, int[] maxUs, int count); static native int senNext(int[] out); static native void senFold(long ts, int hall, float angle); static native void senEvent(int type, long ts, int acc, float v0, float v1, float v2, float v3, int count); static native int wifiNext(byte[] out, int cap); static native void wifiDone(int id, int res); static native int gpsNext(int[] out); static native void gpsFix(int flags, int sats, double lat, double lon, double alt, float speed, float bearing, float hacc, float vacc, float sacc, float bacc, long timeMs, long bootNs);
+  static native int listen(long magic); static native void screen(int which, int w, int h, int hz, int dpi); static native void surface(int which, Object surface, int w, int h, int hz, int dpi, int panelW, int panelH, int rotation); static native long frames(); static native int asleep(); static native int brightness(); static native void cameras(String look); static native void forget(); static native void lies(int degrees, boolean tablet); static native boolean filming(); static native long hold(boolean asleep); static native long layer(long held, int i, int[] to); static native boolean drop(long held); static native long shown(); static native void shot(long held, int[] to, int w, int h); static native long pulse(); static native void unseen(boolean on); static native int vibNext(int[] out, int cap); static native void senCatalog(int[] types, float[] ranges, float[] res, float[] powers, int[] minUs, int[] maxUs, int count); static native int senNext(int[] out); static native void senFold(long ts, int hall, float angle); static native void senEvent(int type, long ts, int acc, float v0, float v1, float v2, float v3, int count); static native int wifiNext(byte[] out, int cap); static native void wifiDone(int id, int res); static native int gpsNext(int[] out); static native void gpsFix(int flags, int sats, double lat, double lon, double alt, float speed, float bearing, float hacc, float vacc, float sacc, float bacc, long timeMs, long bootNs);
   static android.content.Context appCtx;
   static int torch(int cam, float level) {
     try {
@@ -120,12 +120,12 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
       android.graphics.Rect bounds = getWindowManager().getMaximumWindowMetrics().getBounds();
       if (panelW == 0) { panelW = Math.min(bounds.width(), bounds.height()); panelH = Math.max(bounds.width(), bounds.height()); }
       natural = natural();
-      folding(); if (fold != null) f.setBackgroundColor(0xff000000);
+      folding(); if (fold != null) { f.setBackgroundColor(0xff000000); asks(); }
       posture(pose());
       if (getDisplay().getDisplayId() == Display.DEFAULT_DISPLAY) orientation = new OrientationEventListener(this) {
-        public void onOrientationChanged(int degrees) { int r = Panel.Companion.posture(degrees); if (r >= 0 && !lying()) posture((r + natural) % 4); }
+        public void onOrientationChanged(int degrees) { int r = Panel.Companion.posture(degrees); if (r < 0) return; if (r != read) h.removeCallbacks(settle); read = r; if (!h.hasCallbacks(settle)) h.postDelayed(settle, fold == null ? 0 : 250); }
       };
-    } else { natural = natural(); posture(1); if (pad) try { put(new File(root, "dev/msh/orientationlock"), ""); } catch (IOException e) { } } // a tablet's HarmonyOS counts from the upright picture: this is the one that lies on its side, as the window does while it starts
+    } else { natural = natural(); posture(1); if (pad) asks(); } // a tablet's HarmonyOS counts from the upright picture: this is the one that lies on its side, as the window does while it starts
     // the name of the Wi-Fi network is a location matter for Android: asked for once, and without it the network has a made-up name
     Store.colours(this, conf); cameras(new File(getFilesDir(), "camera.look").getPath()); ArrayList<String> want = new ArrayList<>(); // where one is refused, HarmonyOS does without it
     if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED && !getPreferences(0).getBoolean("asked", false)) { want.add(android.Manifest.permission.ACCESS_FINE_LOCATION); want.add(android.Manifest.permission.ACCESS_COARSE_LOCATION); }
@@ -166,6 +166,9 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     try { put(new File(dir, "rotation"), Integer.toString(r)); pose = r; }
     catch (IOException e) { android.util.Log.w("msh", "rotation", e); }
   }
+  int read = -1;
+  /** A phone that is shaken to fold swings to both sides: only a side it stays on counts. */
+  final Runnable settle = new Runnable() { public void run() { if (Flip.plays()) h.postDelayed(this, 250); else if (!lying()) posture((read + natural) % 4); } };
   /** How the phone is held, and how the panel stands in the window: the inner one of a phone that folds is built in on its side. */
   int pose() { return pad ? free ? held() : pose : lying() ? 0 : held(); }
   int held() { return (getDisplay().getRotation() + natural) % 4; }
@@ -176,15 +179,23 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
   void turns(boolean on, boolean up) { free = on; if (!up) posture(1); android.util.Log.i("msh", on ? "turns with the device" : "keeps its side");
     setRequestedOrientation(on ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR : pose % 2 == 1 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT); lie(); again(view); }
   void again(SurfaceView v) { if (now == this && seen && whose == 1 && panel != null && panel.getRotation() != rotation() && v.getHolder().getSurface().isValid()) surfaceChanged(v.getHolder(), 0, width, height); }
-  // ---- a phone that folds ---- HarmonyOS for one has two screens (shared Fold). Android phones that fold show the one that is open. On all others it is the outer one; shaking the phone unfolds HarmonyOS, which then lies in the middle of the phone on its side.
+  // ---- a phone that folds ---- HarmonyOS for one has two screens (shared Fold). Android phones that fold show the one that is open. On all others it is the outer one; shaking the phone unfolds HarmonyOS, which then stands as the phone is held, or lies in the middle of it on its side while HarmonyOS' rotation lock is shut.
   static droidmony.Fold fold; static boolean inner, big, folding; /* big: Android's own phone is unfolded; folding: it can be */ final droidmony.Shake shake = new droidmony.Shake();
   static int which() { return fold != null && !inner ? 1 : 0; }
   static int mount() { return fold != null && inner ? fold.getMount() : side; }
   static int upW() { return mount() % 2 == 0 ? panelW : panelH; }
   static int upH() { return mount() % 2 == 0 ? panelH : panelW; }
-  static boolean lying() { return fold != null && inner && !big; }
+  static boolean lying() { return fold != null && inner && !big && aside; }
+  static boolean aside = true; /* unfolded while HarmonyOS' rotation lock is shut: its picture lies on its side in the phone. With the lock open it stands as the phone is held */
+  /** Has msh_follow tell about HarmonyOS' rotation lock. */
+  void asks() { try { put(new File(root, "dev/msh/orientationlock"), ""); } catch (IOException e) { android.util.Log.w("msh", "rotation lock", e); } }
+  boolean shut() { return !Store.read(new File(root, "dev/msh/orientationlock")).equals("0"); }
+  /** The lock was opened while the picture lies there. Not while a camera is in use: it would stand still. */
+  void rise() { if (!lying() || Flip.plays() || filming()) return; aside = false; turns(); lie(); posture(pose()); again(view); }
   /** For the cameras: how the phone lies while HarmonyOS believes it stands (native/camera.cc). */
-  void lie() { if (pad) { int by = free ? 0 : held() - pose; if (by % 2 == 0) lies(by == 0 ? 90 : 270, true); } else if (pc || lying()) lies(getDisplay().getRotation() * 90, false); else if (fold != null) lies(folding ? -1 : -2, false); }
+  void lie() { if (pad) { int by = free ? 0 : held() - pose; if (by % 2 == 0) lies(by == 0 ? 90 : 270, true); } else if (pc || lying()) lies(getDisplay().getRotation() * 90, false); else if (fold != null) lies(folding ? -1 : aside ? -2 : -3, false);
+    if (fold != null && !folding && !Boolean.valueOf(aside).equals(told)) { File f = new File(root, "dev/msh/cameras"); f.getParentFile().mkdirs(); told = aside; try { put(f, aside ? "0" : "1"); } catch (IOException e) { android.util.Log.w("msh", "cameras", e); } } }
+  Boolean told; /* which way the cameras of the unfolded phone were last said to be built in: the driver asks again when this file changes (drivers/camera/camera.cc) */
   boolean large() { android.graphics.Rect b = getWindowManager().getMaximumWindowMetrics().getBounds(); return droidmony.Fold.Companion.large(b.width(), b.height(), android.util.DisplayMetrics.DENSITY_DEVICE_STABLE); }
   static void face(boolean in) { inner = in; panelW = in ? fold.getPanelW() : fold.getOuterW(); panelH = in ? fold.getPanelH() : fold.getOuterH(); }
   /** Which screens there are, once for each start of the app. The size of the Android screen that is not open is known from the last time it was. */
@@ -205,7 +216,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     public void onSensorChanged(android.hardware.SensorEvent e) { if (shake.see(e.timestamp / 1000000, e.values[0], e.values[1], e.values[2])) shaken(); }
     public void onAccuracyChanged(android.hardware.Sensor s, int a) { }
   };
-  void shaken() { if (fold == null || inPip || big || frames() == 0 || asleep() != 0 || rec != null && rec.official) return; getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); if (!Flip.play(this, !inner)) unfolds(!inner); }
+  void shaken() { if (fold == null || inPip || big || frames() == 0 || asleep() != 0 || rec != null && rec.official) return; getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); if (!inner) { aside = shut(); lie(); } if (!Flip.play(this, !inner)) unfolds(!inner); }
   void shaking(boolean on) { android.hardware.SensorManager m = getSystemService(android.hardware.SensorManager.class); if (m == null || fold == null) return; android.hardware.Sensor s = !big ? m.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) : null; if (on && s != null) m.registerListener(shaken, s, android.hardware.SensorManager.SENSOR_DELAY_GAME, h); else m.unregisterListener(shaken); s = folding ? m.getDefaultSensor(android.hardware.Sensor.TYPE_HINGE_ANGLE) : null; if (on && s != null) m.registerListener(hinged, s, android.hardware.SensorManager.SENSOR_DELAY_UI, h); else m.unregisterListener(hinged); }
   /** The hinge of an Android phone that folds: half open is something of its own for HarmonyOS. Which screen is on is Android's to say, so the angle stays on that side of the 70 degrees at which HarmonyOS changes. */
   final android.hardware.SensorEventListener hinged = new android.hardware.SensorEventListener() { public void onSensorChanged(android.hardware.SensorEvent e) { hinged(e.values[0]); } public void onAccuracyChanged(android.hardware.Sensor s, int a) { } };
@@ -445,7 +456,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
       boolean off = asleep() != 0 && frames() > 0; dark = off ? dark + 1 : 0; boolean z = dark > 4 && !inPip; /* not while it switches off */
       if (z != sleeping) { sleeping = z; senSleep(z); h.post(() -> { if (inFront()) shaking(!z); }); }
       if (net != null) { if (!z || k % 2 == 0) net.traffic(); if (k % (z ? 16 : 8) == 0) net.radio(); }
-      Journal.trim(base); if (drawn && !logged && conf.on("log.all")) { logged = true; run(new File(base, "run/hilog.log"), rt, root.getPath(), "/system/bin/hilog", "hilog"); } if (pad) { boolean up = drawn && monitor.getDone(), on = up && Store.read(new File(root, "dev/msh/orientationlock")).equals("0"); if (on != free || !up && pose != 1) h.post(() -> turns(on, up)); } if (drawn && !z) Inside.follow(this, id, monitor.getDone());
+      Journal.trim(base); if (drawn && !logged && conf.on("log.all")) { logged = true; run(new File(base, "run/hilog.log"), rt, root.getPath(), "/system/bin/hilog", "hilog"); } if (pad) { boolean up = drawn && monitor.getDone(), on = up && !shut(); if (on != free || !up && pose != 1) h.post(() -> turns(on, up)); } else if (drawn && !z && lying() && !shut()) h.post(this::rise); if (drawn && !z) Inside.follow(this, id, monitor.getDone());
       boolean enough = frames() == 0 || drawn && few == 0 && k % 2 != 0 || alive(8);
       h.post(() -> wake.show(z, name(), java.util.TimeZone.getTimeZone(zoneName()))); few = !enough ? few + 1 : 0; if (few == 8) return false;
       boolean waking = z && SystemClock.elapsedRealtime() < wakeUntil;
