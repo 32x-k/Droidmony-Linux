@@ -32,7 +32,7 @@ static bool put(int s,const DMsg&m,size_t n,int fd,int how=0x4000){ iovec v={(vo
 static int get(int s,DMsg&m,int*fds,int cap){ iovec v={&m,sizeof m}; alignas(8) u8 c[128]; msghdr h; memset(&h,0,sizeof h); h.iov=&v; h.iovlen=1; h.control=c; h.controllen=sizeof c; ssize_t r=recvmsg(s,&h,0x40000000); if(r<(ssize_t)D_HEAD)return -1; int n=0; if(h.controllen>=16){ u64 len; memcpy(&len,c,8); int k=(int)(len-16)/4; for(int i=0;i<k;i++){ int f; memcpy(&f,c+16+4*i,4); if(n<cap)fds[n++]=f; else close(f); } } return n; }
 // ---- the screen ----
 // One of them; for a phone that folds two, the inner one (0) and the outer one (1), each with a size of its own. The app's window shows the one that is in front, the other one's pictures are only counted as shown.
-struct Scr{ Win*win; SC*root,*sc[D_MAXL]; u64 onsc[D_MAXL]; bool shown[D_MAXL]; Lk sl; int W,H,HZ,DPI,comp; bool visible; float over[D_MAXL]; DLayer now_l[D_MAXL]; u32 now_n; int pace,dark,light=-1; u64 before,slot; Viewport viewport; };
+struct Scr{ Win*win; SC*root,*sc[D_MAXL]; u64 onsc[D_MAXL]; bool shown[D_MAXL]; Lk sl; int W,H,HZ,DPI,comp; bool visible; float over[D_MAXL]; DLayer now_l[D_MAXL]; u32 now_n; int pace,dark,light=-1; u64 before,slot,count; Viewport viewport; };
 static Scr S[2]={{.HZ=120,.DPI=400,.comp=-1},{.HZ=120,.DPI=400,.comp=-1}}; static int front; static u64 frames,pulse; /* pulse: when the last picture came and which it was, in one number (Rate.kt) */ static Lk cl;
 static void tell(Scr&z,u32 type,u64 seq){ cl.lock(); if(z.comp>=0){ DMsg m; memset(&m,0,D_HEAD); m.type=type; m.seq=seq; put(z.comp,m,D_HEAD,-1,type==D_VSYNC?0x4040:0x4000); } cl.unlock(); } // a beat that finds no room is dropped, nothing may wait behind it
 // What the panel shows (its layers with their buffers) can be held, to make a small picture of it: when HarmonyOS' screen is left, sent to sleep or switched off. Nothing of it runs for each picture but the copy of the list.
@@ -75,7 +75,7 @@ static bool layer(Scr&z,Tx*t,u32 i,const DLayer&d,int*fence){
 static void show(Scr&z,DMsg&m,int*fds,int nf){ for(int i=0;i<nf;i++){ pollfd q={fds[i],1,0}; poll(&q,1,1000); }
   if(z.pace&&z.pace*2<=z.HZ){ timespec x; clock_gettime(1,&x); u64 at=(u64)x.s*1000000000+(u64)x.n,next=z.before+1000000000/(u32)z.pace; if(next>at&&next-at<100000000){ usleep((u32)((next-at)/1000)); at=next; } z.before=at; } // small, in the app's pages: HarmonyOS waits with the next picture until this one was taken
   z.sl.lock(); if(!z.visible||!z.root){ z.sl.unlock(); for(int i=0;i<nf;i++)close(fds[i]); tell(z,D_DONE,m.seq); return; }
-  Tx*t=ASurfaceTransaction_create(); Flight*f=new Flight; f->z=&z; f->seq=m.seq; bool used[D_MAXL+1]={}; if(m.n>D_MAXL)m.n=D_MAXL; { if(!frames++)LOG("first picture: %u layers",m.n); timespec x; clock_gettime(1,&x); __atomic_store_n(&pulse,((u64)x.s*1000000+(u64)x.n/1000)<<20|(frames&0xfffff),__ATOMIC_RELAXED); } z.now_n=m.n; memcpy(z.now_l,m.l,m.n*sizeof(DLayer));
+  Tx*t=ASurfaceTransaction_create(); Flight*f=new Flight; f->z=&z; f->seq=m.seq; bool used[D_MAXL+1]={}; if(m.n>D_MAXL)m.n=D_MAXL; { if(!frames++)LOG("first picture: %u layers",m.n); timespec x; clock_gettime(1,&x); __atomic_store_n(&pulse,((u64)x.s*1000000+(u64)x.n/1000)<<20|(frames&0xfffff),__ATOMIC_RELAXED); } z.now_n=m.n; z.count++; memcpy(z.now_l,m.l,m.n*sizeof(DLayer));
   for(u32 i=0;i<m.n;i++){ DLayer&d=m.l[i]; u64 old=z.onsc[i];
     if(!layer(z,t,i,d,d.fence>=0&&d.fence<nf?&fds[d.fence]:nullptr))continue;
     f->l[f->n++]={z.sc[i],old}; used[i]=true; }
@@ -240,6 +240,12 @@ J int Java_moe_n4tsu_ash_Main_vibNext(void**env,void*,void*out,int cap){ u32 cur
 J long Java_moe_n4tsu_ash_Main_hold(void*,void*,unsigned char asleep){ return (long)(asleep?__atomic_exchange_n(&slept,(Held*)nullptr,__ATOMIC_ACQ_REL):hold()); }
 J void Java_moe_n4tsu_ash_Main_shot(void**env,void*,long held,void*to,int w,int h){ Held*q=(Held*)held; size_t n=(size_t)w*(size_t)h*4; u32*o=(u32*)operator new(n); for(size_t i=0;i<n/4;i++)o[i]=0xff000000; paint(q,o,w,h); let_go(q); ((void(*)(void*,void*,int,int,const int*))((void**)*env)[211])(env,to,0,w*h,(const int*)o); operator delete(o); } // 211: SetIntArrayRegion
 J void Java_moe_n4tsu_ash_Main_unseen(void*,void*,bool on){ unseen=on; }
+// For a copy that the GPU makes (Copy.kt). Layer i of what is held: its memory, 0 for a plain colour, -1 if there is none, -2 if it cannot be shown; to: place, part, size of the memory, flags, colour, alpha
+J long Java_moe_n4tsu_ash_Main_layer(void**env,void*,long held,int i,void*to){ Held*q=(Held*)held; if(i>=(int)q->n)return -1; DLayer&d=q->l[i]; AHBDesc a={}; Buf*b=d.flags&1?nullptr:buf_get(d.ino,0); if(d.dst[2]<=0||d.dst[3]<=0||(!(d.flags&1)&&!b))return -2; if(b)AHardwareBuffer_describe(b->b,&a);
+  int v[13]; memcpy(v,d.dst,16); memcpy(v+4,d.crop,16); v[8]=(int)a.w; v[9]=(int)a.h; v[10]=(int)d.flags; v[11]=(int)d.color; memcpy(v+12,&d.alpha,4); ((void(*)(void*,void*,int,int,const int*))((void**)*env)[211])(env,to,0,13,v); return b?(long)b->b:0; }
+// Lets go of it. 1: the panel still showed just that, so HarmonyOS has not drawn into its memory again
+J unsigned char Java_moe_n4tsu_ash_Main_drop(void*,void*,long held){ Held*q=(Held*)held; Scr&z=S[front]; z.sl.lock(); bool same=z.now_n==q->n; for(u32 i=0;same&&i<q->n;i++)same=z.now_l[i].ino==q->l[i].ino; z.sl.unlock(); let_go(q); return same; }
+J long Java_moe_n4tsu_ash_Main_shown(void*,void*){ return (long)S[front].count; } // how many pictures the screen in front has shown
 J long Java_moe_n4tsu_ash_Main_frames(void*,void*){ return (long)frames; }
 J long Java_moe_n4tsu_ash_Main_pulse(void*,void*){ return (long)__atomic_load_n(&pulse,__ATOMIC_RELAXED); }
 static void leave(Scr&z){ z.visible=false; if(z.root){ Tx*t=ASurfaceTransaction_create(); ASurfaceTransaction_reparent(t,z.root,nullptr); ASurfaceTransaction_apply(t); ASurfaceTransaction_delete(t); for(int i=0;i<D_MAXL;i++){ if(z.sc[i])ASurfaceControl_release(z.sc[i]); z.sc[i]=nullptr; if(z.onsc[i])buf_drop(z.onsc[i],1,false); z.onsc[i]=0; z.shown[i]=false; z.over[i]=0; } ASurfaceControl_release(z.root); z.root=nullptr; } if(z.win){ ANativeWindow_release(z.win); z.win=nullptr; } }
