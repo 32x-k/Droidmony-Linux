@@ -28,9 +28,11 @@
 ./start --pc native
 ```
 
-以后使用 ARM64 渲染时，运行 `./start` 即可打开查看器。使用宿主机 CPU 直接渲染时，请运行 `./start --pc native`。
+以后使用 ARM64 渲染时，运行 `./start` 即可打开操作窗口。使用宿主机 CPU 直接渲染时，请运行 `./start --pc native`。
 
-虚拟机默认连接互联网。如需仅使用虚拟局域网，请在启动命令末尾加上 `--local`。查看器打开后，在启动按钮上方选择网络模式，然后点击启动按钮。关闭查看器后，虚拟机仍会运行。请运行 `linux/stop pc` 关闭虚拟机。
+虚拟机默认连接互联网。如需仅使用虚拟局域网，请在启动命令末尾加上 `--local`。操作窗口打开后，在启动按钮上方选择网络模式，然后点击启动按钮。关闭操作窗口后，虚拟机仍会运行。请运行 `linux/stop pc` 关闭虚拟机。
+
+在操作窗口中按 F9 可显示或隐藏启动状态。如需在单独的窗口中查看启动进度、进程状态以及 CPU 和内存使用情况，请在另一个终端运行 `python3 linux/monitor.py` 打开监控窗口。
 
 如果已按默认方式完成安装，之后只需安装 Mesa Lavapipe 并运行 `linux/lavapipe`，即可添加宿主机 CPU 直接渲染支持。
 
@@ -76,16 +78,16 @@ linux/test-boot --renderer arm64 --timeout 540
 | 快捷键 | 功能 |
 | --- | --- |
 | F8 | 切换触控和鼠标输入 |
-| F9 | 显示或隐藏状态面板 |
+| F9 | 显示或隐藏操作窗口中的启动状态 |
 | F12 | 息屏或点亮屏幕 |
 
 如果无法使用 F12，可以展开状态面板并单击“息屏”。要唤醒屏幕，请单击屏幕中央的“点亮屏幕”。
 
-关闭查看器后，虚拟机仍会运行。要关闭刚才启动的系统，请执行 `linux/stop arm-demo`。如果使用了其他配置，请将 `arm-demo` 替换为对应的配置名。
+关闭操作窗口后，虚拟机仍会运行。要关闭刚才启动的系统，请执行 `linux/stop arm-demo`。如果使用了其他配置，请将 `arm-demo` 替换为对应的配置名。
 
 ## 窗口语言
 
-查看器和监视器根据宿主机的语言显示简体中文、日语或英语。其他语言默认使用英语。可用 `--lang zh`、`--lang ja` 或 `--lang en` 单独指定窗口语言。例如，运行 `linux/view --lang zh` 或 `python3 linux/monitor.py --lang zh` 可使用简体中文。此设置不会改变 HarmonyOS 的语言。命令行帮助和诊断信息使用英语。
+操作窗口和监控窗口根据宿主机的语言显示简体中文、日语或英语。其他语言默认使用英语。可用 `--lang zh`、`--lang ja` 或 `--lang en` 单独指定窗口语言。例如，运行 `linux/view --lang zh` 或 `python3 linux/monitor.py --lang zh` 可使用简体中文。此设置不会改变 HarmonyOS 的语言。命令行帮助和诊断信息使用英语。
 
 ## 使用宿主机 CPU 直接渲染
 
@@ -102,7 +104,7 @@ linux/test-boot --renderer native --timeout 540
 linux/view --pc native --profile cpu-demo --seconds 1800
 ```
 
-最后一条命令会打开查看器。如果画面显示异常，可运行 `linux/view --pc arm64 --profile arm-demo` 切回 ARM64 渲染。
+最后一条命令会打开操作窗口。如果画面显示异常，可运行 `linux/view --pc arm64 --profile arm-demo` 切回 ARM64 渲染。
 
 如需复现 README 中的离线测试，请使用新的配置运行 `linux/view --pc native --local --profile offline-demo --seconds 1800`。在华为账号登录界面依次选择“Create account or reset password”、“Maybe later”和“Don’t use HUAWEI ID”。
 

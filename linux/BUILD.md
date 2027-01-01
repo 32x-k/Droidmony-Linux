@@ -26,9 +26,11 @@ For direct rendering on the host CPU, install Mesa Lavapipe before running these
 ./start --pc native
 ```
 
-To reopen the viewer, run `./start` for ARM64 rendering or `./start --pc native` for direct rendering on the host CPU.
+To reopen the main window, run `./start` for ARM64 rendering or `./start --pc native` for direct rendering on the host CPU.
 
-The guest connects to the Internet by default. For an isolated LAN, append `--local` to the start command. When the viewer opens, choose a network mode above the Start button, then click Start. Closing the viewer leaves the guest running. Run `linux/stop pc` to shut it down.
+The guest connects to the Internet by default. For an isolated LAN, append `--local` to the start command. When the main window opens, choose a network mode above the Start button, then click Start. Closing the main window leaves the guest running. Run `linux/stop pc` to shut it down.
+
+Press F9 in the main window to show or hide startup progress. To track startup progress, running processes, CPU usage and memory usage in a separate window, run `python3 linux/monitor.py` in another terminal.
 
 If you already set up the ARM64 renderer, you can add direct rendering on the host CPU by installing Mesa Lavapipe and running `linux/lavapipe`.
 
@@ -69,25 +71,25 @@ The menu above the start button lets you choose a network mode. All PC renderers
 
 To start an interactive session, run `linux/view --pc arm64 --profile arm-demo` and click the start button.
 
-Closing the viewer leaves the guest running. Run `linux/stop arm-demo` to shut it down. If you chose a different profile, replace `arm-demo` with its name.
+Closing the main window leaves the guest running. Run `linux/stop arm-demo` to shut it down. If you chose a different profile, replace `arm-demo` with its name.
 
 | Key | Action |
 | --- | --- |
 | F8 | Switch between touch and mouse input |
-| F9 | Show or hide the status panel |
+| F9 | Show or hide startup progress in the main window |
 | F12 | Turn the display off or wake it |
 
 Without F12, turn off the display from the status panel and click the button in the center of the screen to wake it.
 
 ## Window language
 
-The viewer and monitor follow the host language for English, Japanese and Simplified Chinese. Other languages fall back to English. To override the language for either window, pass `--lang en`, `--lang ja` or `--lang zh`. This setting leaves the language inside HarmonyOS unchanged. Command-line help and diagnostics are in English.
+The main and monitoring windows follow the host language for English, Japanese and Simplified Chinese. Other languages fall back to English. To override the language for either window, pass `--lang en`, `--lang ja` or `--lang zh`. This setting leaves the language inside HarmonyOS unchanged. Command-line help and diagnostics are in English.
 
 ## Optional native CPU rendering
 
 After `linux/software` finishes, install Mesa Lavapipe (`libvulkan_lvp.so`) and `readelf` on the host. The guest shares the host process’s address space, so use a trusted image and keep personal data out of the new profile.
 
-The last command opens the viewer. If the screen fails to render, return to the ARM64 renderer with `linux/view --pc arm64 --profile arm-demo`.
+The last command opens the main window. If the screen fails to render, return to the ARM64 renderer with `linux/view --pc arm64 --profile arm-demo`.
 
 ```sh
 set -e

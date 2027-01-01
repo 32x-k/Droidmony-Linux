@@ -10,8 +10,8 @@ Use this repository for Linux issues and pull requests. See [SECURITY.md](SECURI
 
 We haven’t decided whether to maintain this port long term. We can’t promise to address every bug report or pull request. Feel free to fork the project and make your own improvements.
 
-- Keep Linux-specific code in `linux/` and follow the style of the file you edit. Use `ui("English", "日本語", "简体中文")` for viewer and monitor labels.
-- Follow the [build guide](linux/BUILD.md) and run the relevant tests locally. For viewer changes, run `linux/test-view` and `linux/test-language`.
+- Keep Linux-specific code in `linux/` and follow the style of the file you edit. Use `ui("English", "日本語", "简体中文")` for labels in the main and monitoring windows.
+- Follow the [build guide](linux/BUILD.md) and run the relevant tests locally. For changes to the main window, run `linux/test-view` and `linux/test-language`.
 - Describe the purpose of the change, your test environment, results and anything you couldn’t verify. Leave out firmware, keys, profiles and logs containing personal data.
 - Document the source and license of new dependencies in [THIRD_PARTY.md](THIRD_PARTY.md). Check the [per-file licenses](linux/LICENSE-AUDIT.md).
 

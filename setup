@@ -34,5 +34,5 @@ if (( native )); then
     linux/lavapipe
     echo 'Run ./start --pc native to use the host CPU renderer.'
 else
-    echo 'Run ./start to open the viewer.'
+    echo 'Run ./start to open the main window.'
 fi

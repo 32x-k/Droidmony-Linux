@@ -31,8 +31,10 @@ Install the dependencies, then run these commands from the root of a fresh clone
 ./start
 ```
 
-To reopen the viewer, run `./start`.
-The guest connects to the Internet by default. For an isolated LAN, append `--local` to the start command. When the viewer opens, choose a network mode above the Start button, then click Start. Closing the viewer leaves the guest running. Run `linux/stop pc` to shut it down.
+Use `./start` to open the main window where you start and control HarmonyOS. You only need to run `./setup` once.
+The guest connects to the Internet by default. For an isolated LAN, append `--local` to the start command. When the main window opens, choose a network mode above the Start button, then click Start. Closing the main window leaves the guest running. Run `linux/stop pc` to shut it down.
+
+Press F9 in the main window to show or hide startup progress. To track startup progress, running processes, CPU usage and memory usage in a separate window, run `python3 linux/monitor.py` in another terminal.
 
 ## Credits and licensing
 

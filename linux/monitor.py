@@ -52,7 +52,7 @@ v.addWidget(label(ui('Guest shell output   /   Current session', '純正シェ�
 console=label(ui('Waiting for output', '取得待ち', '等待输出'),'font: 13px monospace; background:#080e14; color:#c3e5f0; padding:10px;')
 console.setTextInteractionFlags(Qt.TextSelectableByMouse)
 v.addWidget(console)
-note=label(ui('This monitor is read-only. Open the viewer to see and control the guest.', '監視専用です。ゲストの画面は操作ウィンドウだけに表示します。', '此窗口仅用于监控。请打开查看器查看和操作虚拟机。'),minor)
+note=label(ui('This monitoring window is read-only. Use the main window to control HarmonyOS.', 'このウィンドウは監視専用です。HarmonyOS は操作画面から使えます。', '此窗口仅用于监控。请在操作窗口中使用 HarmonyOS。'),minor)
 v.addWidget(note)
 last_session=None
 state=None
