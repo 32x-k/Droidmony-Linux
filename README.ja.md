@@ -4,7 +4,9 @@
 
 [Droidmony](https://github.com/NarYuki/Droidmony) を x86_64 Linux に移植し、MateBook Pro 向けの HarmonyOS を動かす非公式プロジェクトです。QEMU が ARM64 命令を変換し、カーネルにはホストの Linux を使います。
 
-継続的なメンテナンスは未定です。フォークを歓迎します。変更を提案する際は[参加ガイド](CONTRIBUTING.ja.md)をご覧ください。
+継続的なメンテナンスは未定です。不具合報告やプルリクエストへの対応はお約束できません。フォークや独自の改良を歓迎します。
+
+[参加ガイド](CONTRIBUTING.ja.md)
 
 ## どこまで動くか
 

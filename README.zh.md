@@ -4,7 +4,9 @@
 
 这是 [Droidmony](https://github.com/NarYuki/Droidmony) 的非官方 Linux 移植项目，可在 x86_64 Linux 上运行适用于 MateBook Pro 的 HarmonyOS。QEMU 负责翻译 ARM64 指令，系统使用宿主机的 Linux 内核。
 
-目前尚未确定是否会长期维护。欢迎 fork，也欢迎按[贡献指南](CONTRIBUTING.zh.md)提交修改。
+目前尚未确定是否会长期维护。我们无法保证处理每一份问题报告或每一个拉取请求。欢迎 fork 本项目并自行改进。
+
+[贡献指南](CONTRIBUTING.zh.md)
 
 ## 运行情况
 

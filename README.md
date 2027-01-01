@@ -4,7 +4,9 @@
 
 This unofficial port of [Droidmony](https://github.com/NarYuki/Droidmony) runs programs from the MateBook Pro edition of HarmonyOS on x86_64 Linux. QEMU translates ARM64 instructions. The programs use the host Linux kernel.
 
-We haven’t decided whether to maintain this port long term. Forks are welcome. See [Contributing](CONTRIBUTING.md) to propose changes.
+We haven’t decided whether to maintain this port long term. We can’t promise to address every bug report or pull request. Feel free to fork the project and make your own improvements.
+
+[Contributing](CONTRIBUTING.md)
 
 ## What works
 
