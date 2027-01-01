@@ -40,7 +40,7 @@
     <string name="lift_the_limit_on_processes">プロセス数の制限を外す</string>
     <string name="android_allows_32_child_processes">Androidは、アプリの子プロセスを全体で32個までに制限しています。HarmonyOSは100個以上使うため、制限があると途中で終了します。</string>
     <string name="what_droidmony_may_use">Droidmonyに許可する権限</string>
-    <string name="all_of_it_can_be">許可しなくてもHarmonyOSは起動します。あとからDroidmonyの設定で変えられます。</string>
+    <string name="all_of_it_can_be">許可しなくてもHarmonyOSは起動できます。権限はあとでDroidmonyの設定から変更できます。</string>
     <string name="notifications">通知</string>
     <string name="progress_of_a_download_and">ダウンロードの進み具合と、動作中のコンテナを表示します</string>
     <string name="camera_and_microphone">カメラとマイク</string>
@@ -86,7 +86,7 @@
         <item quantity="other">指が%1$s本でした。3本指でスワイプしてください。</item>
     </plurals>
     <string name="begin_further_to_the_left">もっと画面の左側から始めてください。</string>
-    <string name="begin_further_up_on_the">もっと画面の上側から始めてください。</string>
+    <string name="begin_further_up_on_the">もう少し画面の上からスワイプしてください。</string>
     <string name="swipe_a_little_further_straight">3本の指をそろえて、もう少し長く右へ動かしてください。</string>
     <string name="swipe_a_little_further_straight_practice">3本の指をそろえて、もう少し長く下へ動かしてください。</string>
     <string name="android_used_the_three_fingers">スクリーンショットなど、Androidの3本指の操作が先に反応しました。下の「画面上のボタンで開く」をオンにすると、ボタンでメニューを開けます。</string>
@@ -118,7 +118,7 @@
     <!-- ==== List of containers ==== -->
 
     <string name="switch_to">「%1$s」に切り替えますか？</string>
-    <string name="is_running_it_will_be">「%1$s」が動作中です。同時に動かせるのは1つなので、先に正規の手順で終了します。</string>
+    <string name="is_running_it_will_be">同時に起動できるのは1つだけです。先に、起動中の「%1$s」を通常の手順で終了します。</string>
     <string name="switch_it">切り替える</string>
     <string name="containers">コンテナ</string>
     <string name="of_running">%2$s個中%1$s個が動作中</string>
@@ -150,7 +150,7 @@
 
     <string name="copy_of">%1$sのコピー</string>
     <string name="download_over_mobile_data">モバイル通信でダウンロードしますか？</string>
-    <string name="about_will_be_used_wi">約%1$sを通信します。Wi-Fiの利用をおすすめします。</string>
+    <string name="about_will_be_used_wi">ダウンロードには約%1$sの通信量がかかります。Wi-Fiの利用をおすすめします。</string>
     <string name="download">ダウンロード</string>
     <string name="not_enough_space">空き容量が足りません</string>
     <string name="where_does_the_system_come">入手方法を選ぶ</string>
@@ -164,10 +164,10 @@
     <string name="which_harmonyos">機種を選ぶ</string>
     <string name="a_phones_fits_this_screen">Puraは縦画面、MateBookは横画面です。</string>
     <string name="another_address">別のURLを使う</string>
-    <string name="a_full_package_on_a">HUAWEIサーバーの完全版パッケージ</string>
+    <string name="a_full_package_on_a">HUAWEIサーバーのフルパッケージ</string>
     <string name="only_addresses_of_huaweis_servers">HUAWEIのサーバー（dbankcdn.com・hicloud.com・huawei.com）のURLだけ使えます</string>
     <string name="choose_the_zip">zipを選ぶ</string>
-    <string name="the_full_package_update_full">完全版のパッケージ（update_full_base.zip）</string>
+    <string name="the_full_package_update_full">フルパッケージ（update_full_base.zip）</string>
     <string name="reading">確認中…</string>
     <string name="tap_to_choose">タップして選ぶ</string>
     <string name="which_container">元のコンテナを選ぶ</string>
@@ -255,7 +255,7 @@
     <string name="incomplete_downloads">未完了のダウンロード（再開可能）</string>
     <string name="resume_progress_line">%1$s / %2$s ダウンロード済み</string>
     <string name="discard_partial_download">未完了のダウンロードを削除</string>
-    <string name="cached_firmware_found">保存済みの %1$s が見つかりました。再ダウンロードせず直接展開します。</string>
+    <string name="cached_firmware_found">保存済みの %1$s を展開します。再ダウンロードは不要です。</string>
     <string name="resume_available_notice">%1$s / %2$s ダウンロード済みです。続きから再開します。</string>
     <string name="using_cached_package">端末のキャッシュを使用</string>
     <string name="switch_to_stream_install">ストリーミング展開に切り替え（%1$s 節約）</string>
@@ -331,7 +331,7 @@
     <string name="model">型番</string>
     <string name="brand">ブランド</string>
     <string name="manufacturer">メーカー</string>
-    <string name="hardware_version">ハードウェア版</string>
+    <string name="hardware_version">ハードウェアのバージョン</string>
     <string name="serial_number">シリアル番号</string>
     <string name="as_the_camera_sees_it">補正なし</string>
     <string name="natural">ナチュラル</string>
@@ -410,7 +410,7 @@
     <string name="preload_which">どのアプリを入れますか？</string>
     <string name="preload_which_note">HUAWEI製品に最初から入っている他社製アプリです。選ばずに次へ進むこともできます。</string>
     <string name="preload_first">HarmonyOSの最初の起動が終わると、選んだアプリをHUAWEIのサーバーからダウンロードしてインストールします。モバイルデータ通信のときは、Wi-Fiにつながるまで待ちます。</string>
-    <string name="preload_waiting">選んだアプリのうち%1$s個はまだ入っていません。HarmonyOSの起動中にWi-Fiにつながるとインストールします。</string>
+    <string name="preload_waiting">選んだアプリのうち%1$s個がインストール待ちです。HarmonyOSが動作中で、スマホがWi-Fiに接続しているときにインストールします。</string>
     <string name="install_hap_apps">HAPをインストール</string>
     <string name="harmonyos_is_not_running">HarmonyOSが動いていません</string>
     <string name="its_own_bundle_manager_installs">アプリの導入はHarmonyOS自身の仕組みで行うので、起動が必要です。</string>
@@ -536,7 +536,7 @@
     <string name="cutout_center">中央カメラ穴</string>
     <string name="cutout_none">なし</string>
     <string name="glass">ガラス表現</string>
-    <string name="full">完全版</string>
+    <string name="full">最大</string>
     <string name="less">控えめ</string>
     <string name="least">軽量</string>
     <string name="as_the_model">機種の標準</string>
@@ -612,7 +612,7 @@
     <string name="shizuku_not_running">未起動</string>
     <string name="all_in_androids_settings">Androidの設定で見る</string>
     <string name="about_droidmony">Droidmonyについて</string>
-    <string name="runs_harmonyos_own_programs_as">HarmonyOS本来のプログラムを、Androidアプリの普通のプロセスとして動かします。仮想マシンもAndroidのroot化も使いません。ファームウェアはHUAWEIのもので、アプリには含まれません。HUAWEIが作成・承認したアプリではありません。AGPL-3.0の無料オープンソースソフトウェアであり、公式版はGitHubで無料公開されています。</string>
+    <string name="runs_harmonyos_own_programs_as">HarmonyOS本来のプログラムを、Androidアプリの普通のプロセスとして動かします。仮想マシンもAndroidのroot化も使いません。ファームウェアはHUAWEIのもので、アプリには含まれません。HUAWEIが作成・承認したアプリではありません。AGPL-3.0の無料オープンソースソフトウェアであり、公式の配布先はGitHubです。</string>
     <string name="unofficial_package">非公式パッケージ</string>
     <string name="licenses">ライセンス</string>
     <string name="go_through_the_setup_again">初回セットアップをもう一度</string>

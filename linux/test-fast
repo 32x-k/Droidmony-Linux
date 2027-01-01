@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Compare unmodified and host-assisted libc and zlib through their guest APIs."""
+import argparse
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+from statistics import median
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+from fast_layer import repo, build, folder, root, check
+from maintenance import collect
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--measure',action='store_true')
+args = parser.parse_args()
+check(build/'loader')
+
+
+def probe(layer, fast):
+    cmd = [repo/'linux/run', '--timeout', '45', '--loader', layer]
+    if fast:
+        cmd.append('--fast')
+    result = subprocess.run([*cmd, root, '/system/bin/dm-fast'], capture_output=True, timeout=55)
+    lines = result.stdout.decode().splitlines()
+    errors = [s for s in result.stderr.splitlines() if not s.startswith(b'HiLog')]
+    if result.returncode or not lines or lines[-1]!='COMPLETE':
+        raise RuntimeError((result.returncode, lines[-4:], errors[:10], errors[-3:]))
+    ops = set(re.findall(rb'^dm-fast: operation (\d+)$',result.stderr,re.M))
+    if ops != ({b'0',b'1',b'2',b'3',b'4',b'5'} if fast else set()):
+        raise RuntimeError(f'unexpected native calls {ops}')
+    timings = {}
+    correctness = []
+    for s in lines:
+        if s.startswith('TIME '):
+            op,n,reps,t = map(int,s.split()[1:])
+            if t <= 0 or reps != (65536 if op == 3 else 4194304//n) or (op,n) in timings:
+                raise RuntimeError('invalid timing')
+            timings[op,n] = t/reps
+        else:
+            correctness.append(s)
+    if (set(timings) != {(op,n) for op in range(4) for n in (64,4096,16384,1048576)} | {(4,1048576),(5,1048576),(6,1048576)}
+            or sum(s.startswith('check ') for s in lines)!=16 or sum(s.startswith('chain ') for s in lines)!=2
+            or 'memory 84' not in correctness or sum(s.startswith('error ') for s in lines)!=4):
+        raise RuntimeError('incomplete test')
+    marker = re.search(rb'^Runtime log: (.*)/rt.log$',result.stderr,re.M)
+    if not marker or Path(os.fsdecode(marker[1])).parent != build/'sessions':
+        raise RuntimeError('invalid test log path')
+    collect(build,apply=True,only={Path(os.fsdecode(marker[1])).name})
+    print('fast' if fast else 'stock',*[round(x,2) for x in timings.values()],flush=True)
+    return correctness,timings
+
+
+with tempfile.TemporaryDirectory(dir=build,prefix='fast-test-') as tmp:
+    layer = Path(tmp)/'loader'
+    shutil.copytree(build/'loader',layer,symlinks=True)
+    (layer/'system/bin').mkdir(exist_ok=True)
+    shutil.copyfile(folder/'dm-fast',layer/'system/bin/dm-fast')
+    (layer/'system/bin/dm-fast').chmod(0o700)
+    reference = None
+    ratios = {}
+    for group in range(8 if args.measure else 1):
+        order = ('ABBA' if group%2==0 else 'BAAB') if args.measure else 'AB'
+        values = {'A':[], 'B':[]}
+        for mode in order:
+            checks, measurements = probe(layer, mode=='B')
+            if reference is None:
+                reference=checks
+            if checks!=reference:
+                print([(a,b) for a,b in zip(reference,checks) if a!=b][:8])
+                raise RuntimeError('return values differ from guest')
+            values[mode].append(measurements)
+        for key in measurements:
+            a,b = (sum(r[key] for r in values[m]) for m in 'AB')
+            ratios.setdefault(key,[]).append(a/b)
+    print('OK  84 memory cases, overlap, exact compare results, zlib, checksums and partial errors')
+    if args.measure:
+        for (op, size), r in ratios.items():
+            wins=sum(x>1 for x in r)
+            n=sum(x!=1 for x in r)
+            p=min(1,2*sum(math.comb(n,i) for i in range(min(wins,n-wins)+1))/2**n)
+            name=('copy','fill','equal','first-different','uncompress','crc32','adler32')[op]
+            print(f'{name} {size} {median(r):.3f}x wins={wins}/{n} sign p={p:.5f}')

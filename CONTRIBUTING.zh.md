@@ -2,7 +2,19 @@
 
 [English](CONTRIBUTING.md) · [日本語](CONTRIBUTING.ja.md)
 
-所有地方都可以使用中文、英文或日文。
+提交问题、拉取请求或发表评论时，可以使用中文、英文或日文。
+
+## Linux 移植
+
+请在本仓库提交 Linux 相关的问题和拉取请求。报告漏洞请参阅 [SECURITY.md](SECURITY.md)。
+
+- Linux 专用代码放在 `linux/` 下，沿用所在文件的代码风格。查看器和监视器的界面文字使用 `ui("English", "日本語", "简体中文")`。
+- 按照[构建指南](linux/BUILD.zh.md)在本地运行相关测试。例如，修改查看器后请运行 `linux/test-view` 和 `linux/test-language`。
+- 请说明修改目的、测试环境、结果和未验证的部分。不要上传固件、密钥、用户配置或包含个人信息的日志。
+- 请在 [THIRD_PARTY.md](THIRD_PARTY.md) 中注明新增依赖的来源和许可证，并核对[各文件的许可条款](linux/LICENSE-AUDIT.md)。
+
+<details>
+<summary>参与上游 Android 应用的开发</summary>
 
 | 内容 | 提交位置 |
 |---|---|
@@ -18,7 +30,7 @@
 1. **`needs triage`**：还没有人查看。
 2. **`needs info`**：信息不足，问题写在评论中。您回复后，标签会自动移除。三周内没有回复，会在一周后关闭；关闭后仍可重新打开。
 3. **`confirmed`**：问题已经重现，或者建议已被接受。`area:`标签表示所属的部分。
-4. 相应的修改合并后关闭。也可能以**`duplicate`**（重复）、**`wontfix`**（不处理，会说明理由）或**`HarmonyOS`**（在HUAWEI真机上也一样，或者需要HUAWEI真机）关闭。
+4. 相应的修改合并后关闭。也可能因以下原因关闭：`duplicate`（重复）、`wontfix`（不处理，会说明理由）或 `HarmonyOS`（在华为真机上也会发生，或需要华为真机才能处理）。
 
 本项目利用业余时间开发，无法承诺处理时间。
 
@@ -39,3 +51,5 @@
 - 从HUAWEI真机中取出的密钥或证书，或伪造的密钥和证书。
 
 您提交的内容与项目其他部分一样，以[AGPL-3.0](LICENSE)发布。也请阅读[行为准则](CODE_OF_CONDUCT.md)。
+
+</details>

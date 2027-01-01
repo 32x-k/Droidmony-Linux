@@ -47,6 +47,10 @@ struct KtCreate { u64 seqno; u32 id,pad; }; struct KtVal { u64 seqno; u32 tl,pad
 // Older KGSL kernels have independent sync files instead of timelines.
 // The display handshake runs under the composer's lock before any frames.
 static bool fences(Ctx&c=X){
+#ifdef DROIDMONY_LINUX_DISPLAY
+  // CPU scanout waits for D_DONE in Commit, no GPU timeline is needed.
+  return true;
+#endif
   if(c.tl||c.use_source||c.mali.fd>=0)return true;
   if(c.kgsl<0)c.kgsl=open("/dev/kgsl-3d0",O_RDWR|O_CLOEXEC);
   if(c.kgsl<0)return kb_start(c.mali);

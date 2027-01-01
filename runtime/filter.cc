@@ -8,6 +8,15 @@ CALLS(X)
 #undef X
 };
 enum{ NC=sizeof nrs/2 };
+#ifdef DROIDMONY_LINUX_USER
+// Linux-user emulates the guest syscall ABI, including the signal frame.
+// Require a matching translator. Never continue with unhandled guest paths.
+int install_filter(){
+  constexpr long registration=0x444d0101;
+  i64 r=sc(registration,(u64)nrs,NC);
+  return r==registration?0:(r<0?(int)r:-ENOSYS);
+}
+#else
 // The number is looked at first: the kernel then remembers for each harmless call that it is always allowed, and does not even run the filter.
 int install_filter(){ static Bpf f[600]; int n=0; auto op=[&](u16 c,u32 k,u8 t=0,u8 e=0){ f[n++]={c,t,e,k}; }; op(0x20,0);
   // ranges of allowed / caught numbers, searched by halves
@@ -17,6 +26,7 @@ int install_filter(){ static Bpf f[600]; int n=0; auto op=[&](u16 c,u32 k,u8 t=0
   int end=n; for(int i=1;i<end;i++)if(f[i].code==0x06&&f[i].k==1)f[i]={0x05,0,0,(u32)(end-i-1)};
   op(0x20,12); op(0x15,(u32)(RT_BASE>>32),0,2); op(0x20,8); op(0x35,(u32)(RT_END-RT_BASE),0,1); op(0x06,0x00030000); op(0x06,0x7fff0000);
   Prog p={(u16)n,f}; i64 r=sc(N_prctl,38,1,0,0,0); if(r)return r; return sc(N_prctl,22,2,(u64)&p); }
+#endif
 struct Info{ int sig,err,code,pad; u64 addr; int nr; u32 arch; };
 struct Uc{ u64 flags,link,ss_sp; int ss_flags,p0; u64 ss_size; u64 mask; u8 p1[120]; u64 p2; u64 fault; u64 x[31]; u64 sp,pc,pstate; };
 u64*sig_mask_of_caller; // unused by patched calls

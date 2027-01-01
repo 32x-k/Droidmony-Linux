@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Verify session cleanup on synthetic data only, without starting the PC."""
+import fcntl
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+sys.dont_write_bytecode=True
+from maintenance import collect
+
+def expect(condition):
+    if not condition:
+        raise RuntimeError('cleanup invariant failed')
+
+with tempfile.TemporaryDirectory() as temp:
+    b=Path(temp).resolve()
+    root=b/'sessions'
+    root.mkdir()
+    def make(n):
+        d=root/f'tmp{n:08d}'
+        d.mkdir()
+        (d/'rt.log').write_text('ok')
+        (d/'finished').write_text('0\n')
+        return d
+    target=make(1)
+    (target/'input').mkdir()
+    os.mkfifo(target/'input/event0')
+    os.mkfifo(target/'audio.pcm')
+    prior=make(2)
+    (prior/'finished').write_bytes(b'')
+    latest=make(3)
+    (root/'latest').write_text(latest.name)
+    profile=b/'profiles/test'
+    profile.mkdir(parents=True)
+    pc=make(4)
+    (profile/'session').write_text(pc.name)
+    (profile/'data').mkdir()
+    (profile/'data/check').write_text('keep')
+    running=make(5)
+    held=os.open(running,os.O_RDONLY|os.O_DIRECTORY)
+    fcntl.flock(held,fcntl.LOCK_EX)
+    interrupted=make(6)
+    (interrupted/'finished').unlink()
+    other=make(7)
+    (other/'not-ours').write_text('do not remove')
+    linked=make(8)
+    (linked/'frame.live').symlink_to(profile/'data/check')
+    (root/'tmp00000009').symlink_to(profile)
+    bad=make(10)
+    (bad/'finished').write_text('unfinished')
+    expect(collect(b)[0]==2 and target.exists() and prior.exists())
+    (profile/'session').write_text('../escaped')
+    try:
+        collect(b,apply=True)
+    except ValueError:
+        pass
+    else:
+        raise RuntimeError('malformed marker not refused')
+    expect(target.exists() and prior.exists())
+    (profile/'session').write_text(pc.name)
+    expect(collect(b,apply=True,only={target.name})[0]==1 and not target.exists() and prior.exists())
+    expect(collect(b,apply=True)[0]==1 and not prior.exists())
+    expect(collect(b,apply=True)[0]==0)
+    expect(all(p.is_dir() for p in (running,latest,pc,interrupted,other,linked,bad)))
+    expect((profile/'data/check').read_text()=='keep' and (root/'tmp00000009').is_symlink())
+    os.close(held)
+    expect(collect(b,apply=True)[0]==1 and not running.exists())
+print('OK  cleanup: dry run, scoped apply, legacy, lock, active markers, links, unknown data and idempotence')

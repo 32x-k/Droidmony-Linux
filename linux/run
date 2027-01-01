@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""Run an ARM64 program from an extracted tree in a sandbox, offline by default."""
+import argparse
+import hashlib
+import fcntl
+import os
+from pathlib import Path
+import re
+import resource
+import signal
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+from pc import stage, input_devices
+from lan import stage_lan, wrap
+
+repo = Path(__file__).resolve().parents[1]
+build = repo / 'build/linux'
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('--trace', action='store_true')
+p.add_argument('--strace', action='store_true', help='include QEMU guest syscall trace on stderr')
+p.add_argument('--loader', type=Path, help='optional isolated fast-loader layer for this firmware')
+p.add_argument('--init', action='store_true', help='present the guest process as PID 1')
+p.add_argument('--private', action='store_true', help='do not select this boot in the desktop viewer')
+p.add_argument('--profile', help='reuse a named guest /data directory across boots')
+p.add_argument('--chip', action='store_true', help='use the upstream software chip with a dedicated PC profile')
+p.add_argument('--display', action='store_true', help='enable the compositor (PPM snapshots are limited to isolated tests)')
+p.add_argument('--input', action='store_true', help='attach virtual input devices to this session only')
+p.add_argument('--audio', action='store_true', help='enable the playback FIFO for linux/sound (no microphone)')
+p.add_argument('--network', choices=['none','local','internet'], default='none',
+               help='unplugged, isolated guest loopback LAN, or IPv4 via pasta')
+p.add_argument('--software', action='store_true', help='load the isolated ARM64 Mesa CPU driver (implies --display)')
+p.add_argument('--igpu', action='store_true', help='experimental Strix Halo RADV rendering')
+p.add_argument('--native-cpu', action='store_true', help='x86_64 CPU rendering for trusted PC images')
+p.add_argument('--batch', action='store_true', help='group native CPU drawing commands')
+p.add_argument('--fast', action='store_true', help='bulk memory and zlib acceleration')
+p.add_argument('--workers', type=int, choices=range(1,9), default=1, help='Mesa CPU rasterizer workers per device')
+p.add_argument('--inspect', help='run a guest shell command three seconds after init')
+p.add_argument('--timeout', type=int, default=30)
+p.add_argument('--grace', type=int, default=0, help='extra seconds for the PC guest to power off on timeout or Ctrl+C')
+p.add_argument('root', type=Path)
+p.add_argument('program')
+p.add_argument('args', nargs=argparse.REMAINDER)
+a = p.parse_args()
+native=a.native_cpu or a.igpu
+gpu_mounts=[]
+if a.igpu and (a.native_cpu or a.batch or a.fast):
+    p.error('--igpu cannot be combined with --native-cpu, --batch or --fast')
+if a.batch and not a.native_cpu:
+    p.error('--batch requires --native-cpu')
+if native:
+    boot=a.init and a.chip and a.profile and a.program=='/system/bin/init'
+    test=not a.init and not a.profile and a.network=='none' and a.program=='/system/bin/dm-vk-probe'
+    if (a.software or not (boot or test) or
+            not a.loader or a.root.resolve()!=(build/'stock/root').resolve()):
+        p.error('use native rendering only with the virtual PC image or its isolated graphics test')
+    a.software=True
+    native_dir=build/('lvp-batch' if a.batch else 'lvp')
+    mesa_layer=build/('native-batch' if a.batch else 'native-cpu')
+    display=build/('batch-display' if a.batch else 'native-display')
+    if a.igpu:
+        if a.loader.resolve()!=(build/'loader').resolve() or (test and a.args!=['/system/lib64/libvulkan.so','system']):
+            p.error('unexpected iGPU loader or probe arguments')
+        native_dir,mesa_layer,display=build/'radv',build/'igpu',build/'igpu-display'
+        if not all(f.is_file() for f in (native_dir/'scanout',display/'vendor/lib64/passthrough/vulkan.msh.so')):
+            p.error('run linux/lavapipe --igpu first')
+    adapter=native_dir/'mesa-adapter.so'
+    probe=native_dir/'row-probe'
+    if not all(f.is_file() for f in (adapter,probe,mesa_layer/'system/usr/lib/libhr-lavapipe.so',
+            display/'vendor/lib64/passthrough/indirect/libdisplay_buffer_vdi_impl.z.so')):
+        p.error('run linux/lavapipe'+(' --igpu' if a.igpu else ' --batch' if a.batch else ''))
+    if a.igpu:
+        from igpu import preflight
+        try:
+            gpu_mounts=preflight(repo,boot)
+        except (OSError,RuntimeError,subprocess.SubprocessError) as error:
+            p.error(f'RADV unavailable ({error}). Use arm64 or native CPU rendering.')
+if a.software or a.audio:
+    a.display=True
+root = a.root.resolve(strict=True)
+if a.fast:
+    from fast_layer import check as check_fast, root as fast_stock
+    if (root != fast_stock.resolve() or not a.loader or
+            not ((a.program == '/system/bin/init' and a.init and a.chip and a.profile) or
+                 (a.program == '/system/bin/dm-fast' and not a.init and not a.profile))):
+        p.error('fast mode requires the virtual PC or its isolated test')
+    try:
+        fast_layer = check_fast(a.loader.resolve())
+    except (OSError, ValueError) as error:
+        p.error(str(error))
+if not root.is_dir() or root == Path('/') or not a.program.startswith('/') or '..' in a.program.split('/'):
+    p.error('specify a guest root and an absolute program path inside it')
+if a.timeout <= 0:
+    p.error('set --timeout to a value greater than zero')
+if a.private and not (a.init and a.profile):
+    p.error('--private requires --init and --profile')
+if a.network=='internet' and not (a.init and a.profile and a.program=='/system/bin/init'):
+    p.error('external connectivity is only available for a named PC boot')
+if not 0<=a.grace<=120 or (a.grace and (not a.init or a.program!='/system/bin/init')):
+    p.error('--grace requires PC init and a value in [0, 120]')
+if a.loader:
+    layer = a.loader.resolve(strict=True)
+    loader = Path('system/lib/ld-musl-aarch64.so.1')
+    manifest = layer/'.dm-loader'
+    items = (repo/'runtime/calls.h', root/loader, layer/loader, layer/(str(loader)+'.stubs'))
+    entry = int((build/'guest/msh.entry').read_text().strip(), 16)
+    if (not manifest.is_file() or not all(f.is_file() for f in items) or
+        manifest.read_text().splitlines() != ['1',format(entry,'x')] + [
+            hashlib.sha256(f.read_bytes()).hexdigest() for f in items]):
+        p.error('incompatible loader layer, regenerate with linux/firmware loader ROOT NEW_DIRECTORY')
+os.umask(0o077)
+virtual_pc=False
+if a.init or a.input or a.network!='none':
+    board = tempfile.TemporaryDirectory(dir=build, prefix='pc-')
+if a.chip:
+    if not a.init or not a.profile:
+        p.error('--chip requires --init and a dedicated --profile')
+    chip=build/'chip'
+    manifest=chip/'.dm-chip'
+    if not manifest.is_file():
+        p.error('prepare the virtual device drivers with linux/chip')
+    rows=manifest.read_text().splitlines()
+    if len(rows)!=3:
+        p.error('invalid virtual device layer')
+    for row in rows:
+        digest, _, name=row.partition('  ')
+        lib=chip/name
+        if (not lib.is_file() or not lib.resolve().is_relative_to(chip) or
+                hashlib.sha256(lib.read_bytes()).hexdigest()!=digest):
+            p.error('inconsistent virtual device layer')
+if a.profile:
+    if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}', a.profile):
+        p.error('invalid profile name')
+    profile = build/'profiles'/a.profile
+    profile.mkdir(parents=True, exist_ok=True)
+    if profile.resolve() != profile or (profile/'data').is_symlink():
+        p.error('profile must not be a symlink')
+    lock = (profile/'lock').open('a')
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        p.error('profile is already running')
+    source = profile/'source'
+    if source.exists() and source.read_text()!=str(root):
+        p.error('profile belongs to another guest tree')
+    device=profile/'msh_tee'
+    if a.chip:
+        if device.is_symlink() or (device.exists() and not device.is_dir()):
+            p.error('invalid virtual device directory')
+        identity=profile/'virtual-pc'
+        version=profile/'board-version'
+        if (identity.is_symlink() or version.is_symlink() or (identity.exists() and not identity.is_file())
+                or (version.exists() and not identity.is_file())):
+            p.error('invalid virtual PC identity')
+        virtual_pc=identity.is_file() or (not device.exists() and not (profile/'data').exists())
+        if virtual_pc:
+            if not (build/'virtual-board/system/lib64/ndk/libteec.so').is_file():
+                p.error('build the virtual PC board with linux/drivers')
+            subprocess.run([repo/'linux/firmware','board',profile,root,board.name],check=True)
+        if not device.exists():
+            if (profile/'data').exists():
+                p.error('refusing to attach a new software chip to existing data, use a fresh profile')
+            subprocess.run([repo/'linux/firmware','provision',device],check=True)
+    elif device.exists():
+        p.error('this profile requires --chip')
+    source.write_text(str(root))
+    (profile/'data').mkdir(exist_ok=True)
+sessions = build / 'sessions'
+sessions.mkdir(exist_ok=True)
+if sessions.resolve()!=sessions:
+    p.error('invalid session directory')
+session = Path(tempfile.mkdtemp(dir=sessions))
+# The lock is on the directory itself. No file inside the shared guest
+# mount can replace it. The launcher holds it until the child has exited.
+session_fd=os.open(session,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+fcntl.flock(session_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+cmd = ['bwrap', '--die-with-parent', '--unshare-all', '--unshare-user', '--disable-userns', '--new-session',
+       '--clearenv', '--setenv', 'PATH', '/system/bin:/bin:/system/xbin',
+       '--setenv', 'HOME', '/', '--setenv', 'LANG', 'C', '--setenv', 'TMPDIR', '/tmp',
+       '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
+       '--overlay-src', str(root), '--tmp-overlay', '/box/root', '--bind', str(session), '/box/run',
+       '--chdir', '/box/root']
+if a.loader:
+    i = cmd.index('--tmp-overlay')
+    cmd[i:i] = ['--overlay-src', str(layer)]
+if a.fast:
+    i = cmd.index('--tmp-overlay')
+    cmd[i:i] = ['--overlay-src', str(fast_layer)]
+    cmd += ['--setenv', 'DM_FAST', '1']
+    if not a.init:
+        cmd += ['--setenv', 'DM_FAST_PROBE', '1']
+if a.init or a.display:
+    i = cmd.index('--tmp-overlay')
+    cmd[i:i] = ['--overlay-src', str(build/'board')]
+if a.program=='/system/bin/dm-board-probe':
+    if a.init or a.profile or a.network!='none':
+        p.error('the isolated board probe needs no profile, init or network')
+    i=cmd.index('--tmp-overlay')
+    cmd[i:i]=['--overlay-src',str(build/'virtual-board'),'--overlay-src',str(build/'board-test')]
+if a.audio:
+    if (root/'system/bin/sh').is_file():
+        audio=build/'audio'
+        if not (audio/'vendor/lib64/libaudio_primary_impl.z.so').is_file():
+            p.error('build the audio driver with linux/drivers --audio-only')
+        i = cmd.index('--tmp-overlay')
+        cmd[i:i] = ['--overlay-src', str(audio)]
+        if a.program=='/system/bin/dm-audio-probe':
+            i = cmd.index('--tmp-overlay')
+            cmd[i:i] = ['--overlay-src', str(build/'audio-test')]
+    os.mkfifo(session/'audio.pcm',0o600)
+    cmd += ['--setenv', 'DM_AUDIO', '1']
+if a.software:
+    software=build/'software'
+    if not (software/'vendor/lib64/passthrough/vulkan.msh.so').is_file():
+        p.error('build the guest CPU driver first with linux/software')
+    i = cmd.index('--tmp-overlay')
+    cmd[i:i] = ['--overlay-src', str(software)]
+    cmd += ['--setenv', 'LP_NUM_THREADS', str(a.workers),
+            '--setenv', 'LD_LIBRARY_PATH', '/usr/lib:/vendor/lib64/passthrough:/system/lib64:/system/lib64/ndk']
+    if native:
+        i = cmd.index('--tmp-overlay')
+        cmd[i:i] = ['--overlay-src', str(mesa_layer), '--overlay-src', str(display)]
+        cmd += ['--setenv','DM_NATIVE_ICD','1',*gpu_mounts]
+    if a.profile and native:
+        cache=profile/('radv-cache' if a.igpu else 'mesa-cache')
+        cache.mkdir(exist_ok=True)
+        if cache.resolve()!=cache:
+            p.error('invalid virtual PC graphics cache')
+        cmd += ['--bind',str(cache),'/dm/cache','--setenv','MESA_SHADER_CACHE_DIR','/dm/cache',
+                '--setenv','MESA_SHADER_CACHE_MAX_SIZE','256M']
+    elif a.profile:
+        cmd += ['--setenv', 'MESA_SHADER_CACHE_DIR', '/data/local/dm-shaders',
+                '--setenv', 'MESA_SHADER_CACHE_MAX_SIZE', '256M']
+    else:
+        cmd += ['--setenv', 'MESA_SHADER_CACHE_DISABLE', 'true']
+if a.init or a.input or a.network!='none':
+    i = cmd.index('--tmp-overlay')
+    cmd[i:i] = ['--overlay-src', board.name]
+if a.init:
+    stage(root, Path(board.name), repo, software=a.software, virtual_pc=virtual_pc)
+    cmd += ['--tmpfs', '/box/root/vendor/etc/init']
+if a.network!='none':
+    stage_lan(root,Path(board.name),session,a.network)
+if a.input:
+    pipes = session/'input'
+    held = input_devices(Path(board.name), pipes)
+    cmd += ['--bind', str(pipes), '/box/root/dev/input']
+if a.profile:
+    cmd += ['--bind', str(profile/'data'), '/box/root/data']
+if a.chip:
+    if virtual_pc:
+        i = cmd.index('--tmp-overlay')
+        cmd[i:i] = ['--overlay-src', str(build/'virtual-board')]
+    i = cmd.index('--tmp-overlay')
+    cmd[i:i] = ['--overlay-src', str(chip)]
+    cmd += ['--bind', str(device), '/box/root/dev/msh_tee']
+if (root / 'system/bin/sh').is_file():
+    cmd += ['--setenv', 'DM_SYSTEM', '1']
+if a.inspect:
+    if not a.init:
+        p.error('--inspect requires --init')
+    cmd += ['--setenv', 'DM_INSPECT', a.inspect]
+if a.grace:
+    cmd += ['--setenv', 'DM_GUEST_POWER', '1']
+if a.init:
+    if os.environ.get('DM_TCG_STATS') == '1':
+        cmd += ['--setenv', 'DM_TCG_STATS', '1']
+    tb = os.environ.get('DM_TB_MB')
+    if tb is not None:
+        if tb not in ('64', '128', '192', '256', '384', '512'):
+            p.error('choose DM_TB_MB from 64, 128, 192, 256, 384 or 512')
+        cmd += ['--setenv', 'QEMU_TB_SIZE', tb]
+if a.strace:
+    cmd += ['--setenv', 'QEMU_STRACE', '1']
+files = {'qemu-aarch64': build/'qemu-build/qemu-aarch64',
+         'msh': build/'guest/msh', 'supervise': build/'supervise'}
+if native:
+    files['mesa-adapter.so']=adapter
+    files['row-probe']=probe
+if a.display:
+    files['scanout'] = native_dir/'scanout' if a.igpu else build/'scanout'
+    cmd += ['--setenv', 'DM_DISPLAY', '1']
+    if a.init:
+        cmd += ['--setenv', 'DM_TRANSIENT_SCREEN', '1']
+libs = set()
+for name, path in files.items():
+    cmd += ['--ro-bind', str(path), '/dm/' + name]
+    if name != 'msh':
+        output = subprocess.check_output(['ldd', str(path)], text=True)
+        if 'not found' in output:
+            sys.exit(output)
+        libs.update(re.findall(r"\s(/[^\s]+)\s+(?:\(|=>)", output))
+# glibc lazily opens the unwinder on the first pthread_exit. It does not
+# appear in ldd on glibc hosts and omitting it kills multithreaded services.
+unwinder = Path(subprocess.check_output(['cc','-print-file-name=libgcc_s.so.1'], text=True).strip())
+if not unwinder.is_absolute() or not unwinder.is_file():
+    sys.exit('Cannot locate the native libgcc_s.so.1')
+libc = next(Path(s) for s in libs if s.endswith('/libc.so.6'))
+if not any(s.endswith('/libgcc_s.so.1') for s in libs):
+    cmd += ['--ro-bind', str(unwinder.resolve()), str(libc.parent/'libgcc_s.so.1')]
+for lib in sorted(libs):
+    cmd += ['--ro-bind', lib, lib]
+prefix = ('!' if a.trace else '') + ('1' if a.init else '')
+cmd += ['/dm/supervise', prefix + '/box/root', a.program, a.program, *a.args]
+try:
+    cmd=wrap(cmd,a.network)
+except RuntimeError as err:
+    p.error(str(err))
+resource.setrlimit(resource.RLIMIT_CORE, (0,0))
+rc=125
+print(f'Runtime log: {session}/rt.log',file=sys.stderr)
+try:
+    if a.init:
+        (session/'network').write_text(a.network)
+        (session/'renderer').write_text('RADV' if a.igpu else 'x86_64' if a.native_cpu else 'ARM64' if a.software else 'none')
+        if a.grace:
+            (session/'power-control').write_text((a.profile or 'temporary')+'\n')
+        targets=[] if a.private else [sessions/'latest']
+        if a.profile:
+            targets.append(profile/'session')
+        for target in targets:
+            marker=target.parent/('.session-'+session.name)
+            with marker.open('x') as stream:
+                stream.write(session.name)
+            marker.replace(target)
+    with subprocess.Popen(cmd) as guest:
+        def interrupted(signum, frame):
+            raise KeyboardInterrupt(signum)
+        try:
+            signal.signal(signal.SIGTERM,interrupted)
+            signal.signal(signal.SIGHUP,interrupted)
+            rc = guest.wait(timeout=a.timeout)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as reason:
+            if isinstance(reason,subprocess.TimeoutExpired):
+                rc=124
+            else:
+                sig=reason.args[0] if reason.args else signal.SIGINT
+                rc=128+sig
+                print(f'Launcher interrupted by signal {sig}',file=sys.stderr)
+            if a.grace:
+                try:
+                    (session/'poweroff').touch(exist_ok=False)
+                except FileExistsError:
+                    pass
+                try:
+                    guest.wait(timeout=a.grace)
+                except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                    print('Guest shutdown did not finish in time',file=sys.stderr)
+        finally:
+            if guest.poll() is None:
+                guest.kill()
+                guest.wait()
+finally:
+    # Never retain guest memory. The graphics probe checks both display
+    # formats after exit, but a PC session contains the user's desktop.
+    for name in (('arena','frame.live','frame.new','frame.ppm') if a.init else ('arena',)):
+        try:
+            os.unlink(name,dir_fd=session_fd)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            print('Could not clear session scratch:',e,file=sys.stderr)
+    try:
+        with (session/'finished').open('x') as result:
+            result.write(str(rc if rc>=0 else 128-rc)+'\n')
+    except FileExistsError:
+        pass
+sys.exit(rc if rc >= 0 else 128 - rc)

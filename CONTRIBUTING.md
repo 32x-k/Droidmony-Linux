@@ -2,11 +2,23 @@
 
 [日本語](CONTRIBUTING.ja.md) · [简体中文](CONTRIBUTING.zh.md)
 
-English, Japanese and Chinese are all fine everywhere.
+You can write in English, Japanese or Chinese throughout the project.
 
-| You have | Where |
+## Linux port
+
+Use this repository for Linux issues and pull requests. See [SECURITY.md](SECURITY.md) to report vulnerabilities.
+
+- Keep Linux-specific code in `linux/` and follow the style of the file you edit. Use `ui("English", "日本語", "简体中文")` for viewer and monitor labels.
+- Follow the [build guide](linux/BUILD.md) and run the relevant tests locally. For viewer changes, run `linux/test-view` and `linux/test-language`.
+- Describe the purpose of the change, your test environment, results and anything you couldn’t verify. Leave out firmware, keys, profiles and logs containing personal data.
+- Document the source and license of new dependencies in [THIRD_PARTY.md](THIRD_PARTY.md). Check the [per-file licenses](linux/LICENSE-AUDIT.md).
+
+<details>
+<summary>Contributing to the upstream Android app</summary>
+
+| Contribution | Where to send it |
 |---|---|
-| a fault | [Issue: Something does not work](https://github.com/NarYuki/Droidmony/issues/new?template=1-bug.yml), with the logs |
+| Bug report | [Issue: Something does not work](https://github.com/NarYuki/Droidmony/issues/new?template=1-bug.yml), include the relevant logs |
 | a wish | [Issue: Request](https://github.com/NarYuki/Droidmony/issues/new?template=2-request.yml) |
 | tried it on a phone | [Issue: Report on a phone](https://github.com/NarYuki/Droidmony/issues/new?template=3-phone.yml) |
 | a translation | [docs/translating.md](docs/translating.md) |
@@ -39,3 +51,5 @@ Droidmony is made in spare time, so there is no promise of when.
 - Keys or certificates of genuine Huawei devices, or forged ones.
 
 Your contribution comes under the [AGPL-3.0](LICENSE), like the rest. Please also read the [code of conduct](CODE_OF_CONDUCT.md).
+
+</details>

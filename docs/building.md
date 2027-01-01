@@ -1,28 +1,32 @@
-# Building
+# Building the Android app
+
+For the Linux port, follow the [Linux build instructions](../linux/BUILD.md).
 
 [简体中文](building.zh.md)
 
-Works on a Mac, and on Ubuntu 24.04: that is how GitHub builds every change (`.github/actions/parts/action.yml` has the packages it needs).
+You can build on macOS or Ubuntu 24.04. The upstream GitHub workflow uses Ubuntu 24.04. See `.github/actions/parts/action.yml` for the packages it installs.
 
 **Needed:** clang, LLVM's linker (Rust's `rust-lld` or the NDK's `ld.lld`), `glslangValidator`, `xz`, Python 3, JDK 21, the Android SDK (platform 37) and NDK, Docker. For Mesa also meson, ninja, bison 3 (macOS' own is too old), flex, and Python 3.10 or later with mako and pyyaml (without them meson says that Python itself is missing). Paths that differ go into `local.env` (not in git), see the head of `tools/env.sh`.
 
-Once:
+## One-time setup
 
 1. `sh tools/sysroot.sh` puts the headers for HarmonyOS' side into `build/sysroot`.
 2. `MESA=GIT_CHECKOUT sh drivers/mesa/mesa.sh` builds Turnip and OpenGL ES (`build/vulkan.tu.so`, `build/gles`). The commit is named in the script.
 3. `sh drivers/mali/mali.sh` and `sh drivers/mali/kirin.sh` fetch Mesa and the patches for Arm's kernel driver at fixed commits and build both PanVK drivers (`build/vulkan.mali.so` for CSF GPUs and `build/vulkan.mali.jm.so` for Job Manager GPUs such as Kirin 990 / Mali-G76 on HarmonyOS 4.2). On Linux only; the packages they need are in `.github/actions/parts/action.yml` (see [Kirin 990 notes](kirin990.md) for a Docker invocation on macOS). Inside a container that should ignore a workstation's `local.env`, set `DROIDMONY_IGNORE_LOCAL_ENV=1`.
 4. `sh chip/build.sh` fetches OpenHarmony's sources and builds the security chip (`build/chip`). The commits are in `chip/sources.txt`; `REF=master` takes the newest instead. No firmware is needed: the names of HarmonyOS' functions in `chip/names.txt` are enough for the linker.
 
-Then:
+## Build the APK
 
 * `sh build.sh all` builds runtime, drivers, Android's side and the app, runs the tests, and leaves `build/droidmony.apk`.
 * `sh build.sh` is enough when only `app/`, `shared/`, `overlay/` or `tools/` changed.
 
 `VARIANT=debug sh build.sh` makes one whose files `adb shell run-as moe.n4tsu.ash` can read. Do not give that one to others.
 
-**The key.** The first build makes `build/debug.jks`. Another one is named by `DROIDMONY_KEY`, `DROIDMONY_KEY_ALIAS` and `DROIDMONY_KEY_PASS_FILE`, a file with nothing but the passphrase; `VARIANT=debug` never uses it. Android accepts an update only with the same key; with another one the app has to be removed first, and every container goes with it. How a release is made: [releasing.md](releasing.md).
+**Signing keys.** The first build creates `build/debug.jks`. To use a different key, set `DROIDMONY_KEY`, `DROIDMONY_KEY_ALIAS` and `DROIDMONY_KEY_PASS_FILE`. The last variable points to a file containing only the passphrase. Builds with `VARIANT=debug` always use the debug key. Android requires the same key for updates. Changing keys requires uninstalling the old app, which deletes all its containers. See [release instructions](releasing.md).
 
-**Droidmony Tools**, the app for HarmonyOS in `harmony/`, is compiled by DevEco Studio, which GitHub does not have. So what it compiles lies in the repository, as `tools/inside.zip`. It is not in the APK: that only knows the commit and the checksum (`tools/inside.py tell`), and the app fetches the file from GitHub when the user wants it, and gives it Droidmony's own version. After a change in `harmony/` run `sh harmony/build.sh` and commit `tools/inside.zip` with it; until that commit is on GitHub, the app cannot fetch it. A release stops if the two do not belong together.
+**Droidmony Tools.** The HarmonyOS helper in `harmony/` requires DevEco Studio, which is unavailable on GitHub’s build machines. The repository therefore includes the compiled helper in `tools/inside.zip`. The APK stores only its commit and checksum (see `tools/inside.py tell`). When a user requests the helper, Droidmony downloads the archive from GitHub and assigns it the app’s version.
+
+After editing `harmony/`, run `sh harmony/build.sh` and commit the updated `tools/inside.zip` alongside the source changes. The app can fetch the archive only after that commit reaches GitHub. The release check rejects a mismatch between the archive and the source.
 
 The same sources give the same file with the same DevEco Studio, so everybody can check it. In a pull request of somebody else the file is not taken over but compiled anew.
 

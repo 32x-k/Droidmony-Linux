@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Print the path to the pinned Alpine AArch64 build inputs."""
+from pathlib import Path
+import argparse
+import hashlib
+import subprocess
+import tarfile
+import tempfile
+
+packages = {
+    'musl-dev-1.2.5-r14': '05893b5ee0b24b77997a8e57e653d3215b3c466d2fda77dc4f7240dd0b102015',
+    'linux-headers-6.14.2-r0': '08bc7264055d4ceca249e21f47875ccd7ae2dc7eaf49e235a83b1059e06d9089',
+}
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--chip', action='store_true', help='include AArch64 OpenSSL headers')
+chip = parser.parse_args().chip
+if chip:
+    packages['openssl-dev-3.5.10-r0'] = '5deb44f9839386730f68a6aa3f9002eaca819cf7b490b2ce014c15dface8d0ba'
+cache = Path(__file__).resolve().parents[1] / 'build/linux/portable'
+cache.mkdir(parents=True, exist_ok=True)
+root = cache / hashlib.sha256(str(packages).encode()).hexdigest()[:16]
+if not root.exists():
+    with tempfile.TemporaryDirectory(dir=cache) as tmp:
+        stage = Path(tmp) / 'root'
+        for name, digest in packages.items():
+            apk = cache / (name + '.apk')
+            src = apk if apk.exists() else Path(tmp) / apk.name
+            if not src.exists():
+                subprocess.run(['curl', '-fsSL', '--retry', '2', '-o', src,
+                                'https://dl-cdn.alpinelinux.org/alpine/v3.22/main/aarch64/' + apk.name], check=True)
+            if hashlib.sha256(src.read_bytes()).hexdigest() != digest:
+                raise SystemExit(f'Checksum mismatch: {apk.name}')
+            if src != apk:
+                src.replace(apk)
+            with tarfile.open(apk, 'r:gz', ignore_zeros=True) as archive:
+                for entry in archive:
+                    path = Path(entry.name)
+                    if not entry.isfile() or '..' in path.parts:
+                        continue
+                    if path.is_relative_to('usr/include') or entry.name == 'usr/lib/Scrt1.o':
+                        dest = stage / path
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        dest.write_bytes(archive.extractfile(entry).read())
+        required = ['include/linux/types.h', 'include/stdio.h', 'lib/Scrt1.o']
+        if chip:
+            required.append('include/openssl/opensslconf.h')
+        for item in required:
+            if not (stage / 'usr' / item).is_file():
+                raise SystemExit('Missing Alpine input: ' + item)
+        try:
+            stage.rename(root)
+        except OSError:
+            if not root.is_dir():
+                raise
+print(root)

@@ -4,7 +4,7 @@
 
 > Note: The [Chinese version](appgallery.zh.md) is the authoritative reference for this document and contains additional technical detail.
 
-Inside a Droidmony container, signing in with a HUAWEI ID and using Cloud in Settings usually works, but the built-in AppGallery still reports an account sign-in error and cannot download or install apps.
+In a Droidmony container, you can usually sign in with a HUAWEI ID and use Cloud from Settings. AppGallery still reports a sign-in error and cannot download or install apps.
 
 This is not caused by a few missing device properties or local hooks. HarmonyOS's official app distribution pipeline relies on HUAWEI hardware security (TEE) and proprietary kernel capabilities across three layers: **device attestation**, **download request signing**, and **application code encryption**.
 

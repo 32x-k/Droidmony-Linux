@@ -1,16 +1,16 @@
 # Code of conduct
 
-Everybody is welcome here, whatever their experience, origin, gender, belief or language. Criticise the matter, not the person. Not accepted are insults, harassment, sexual remarks, and publishing other people's private data.
+Everyone is welcome here, regardless of experience, origin, gender, beliefs or language. Keep criticism focused on the work. Insults, harassment, sexual remarks and sharing someone else’s private information are prohibited.
 
-This holds for issues, pull requests, discussions and everything else in this project. The maintainer removes what breaks it and, if it happens again or is serious, blocks the person. Report it with "Report content" in the menu of the comment.
+These rules apply across the project, including issues, pull requests and discussions. The maintainer removes posts that violate the rules and blocks people for serious or repeated violations. To report a comment, open its menu and choose “Report content”.
 
 ---
 
 # 行動規範
 
-経験、出身、性別、信条、言語に関係なく、誰でも参加できます。意見は人ではなく内容に向けてください。侮辱、嫌がらせ、性的な発言、他人の個人情報の公開は認めません。
+経験、出身、性別、信条、言語に関係なく、誰でも参加できます。意見が違うときも、相手を攻撃せず、議論の内容に集中してください。侮辱、嫌がらせ、性的な発言、他人の個人情報の公開は認めません。
 
-issue、プルリクエスト、Discussionsなど、このプロジェクトのすべての場所に適用します。違反した投稿は管理者が削除し、繰り返す場合や重大な場合はブロックします。見かけたら、コメントのメニューの「Report content」から報告してください。
+issue、プルリクエスト、Discussionsなど、プロジェクト内のすべてのやり取りにこの規範が適用されます。違反した投稿は管理者が削除し、繰り返す場合や重大な場合はブロックします。見かけたら、コメントのメニューの「Report content」から報告してください。
 
 ---
 

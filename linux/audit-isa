@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Inventory unmodified stock ELF and package architectures, then trace PC SceneBoard imports."""
+from collections import Counter, defaultdict
+from pathlib import Path
+import hashlib
+import json
+import struct
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]/'build/linux/stock/root'
+SCENE = ROOT/'system/app/SceneBoard'
+ENTRY = ('pc_sceneboard', '&sceneboard/src/main/ets/MainAbility/MainAbility&')
+DIGEST = '055f0180373705e2a3d08ada980a4b8bfbb0e21425467039176685db7f6bafb1'
+
+
+def arch(header):
+    if header[:4] != b'\x7fELF':
+        return None
+    machine = int.from_bytes(header[18:20], 'little' if header[5] == 1 else 'big')
+    return {183:'aarch64', 62:'x86_64', 40:'arm', 3:'x86'}.get(machine, str(machine))
+
+
+def records(data):
+    # PANDA class index and the VALUE field for moduleRecordIdx in these ABCs.
+    def word(i):
+        return struct.unpack_from('<I', data, i)[0]
+
+    def string(pos):
+        while data[pos] & 128:
+            pos += 1
+        return data[pos+1:data.index(0, pos+1)].decode('ascii')
+
+    if not data.startswith(b'PANDA\0\0\0') or word(16) != len(data):
+        raise ValueError('invalid ABC header')
+    field = struct.pack('<I', data.index(b'moduleRecordIdx\0')-1) + b'\x00\x02'
+    json_id = data.find(b'jsonFileContent\0')
+    json_field = struct.pack('<I', json_id-1) + b'\x00\x02' if json_id > 0 else None
+    result = {}
+    for i in range(word(28)):
+        offset = word(word(32)+4*i)
+        start = data.index(0, offset)+1
+        idx = data.find(field, start, start+115)
+        if idx < 0:
+            if json_field and data.find(json_field, start, start+24) >= 0:
+                result[string(offset)[1:-1]] = None
+            continue
+        table = word(idx+len(field))
+        count = word(table+4)
+        name = string(offset)[1:-1]
+        if count > 2048 or name in result:
+            raise ValueError('unsupported record '+name)
+        result[name] = [string(word(table+8+4*j)) for j in range(count)]
+    return result
+
+
+def trace(graph, start):
+    pending = [start]
+    seen = set()
+    external = defaultdict(set)
+    missing = set()
+    callers = defaultdict(set)
+    json_nodes = set()
+    blocked = set()
+    while pending:
+        key = pending.pop()
+        if key in seen:
+            continue
+        if key not in graph:
+            missing.add(key)
+            continue
+        seen.add(key)
+        if graph[key] is None:
+            json_nodes.add(key)
+            continue
+        for dep in graph[key]:
+            if dep.startswith('@normalized:N&'):
+                _, module, bundle, path, version = dep.split('&')
+                target = (module or key[0], '&'.join([bundle, path, version]))
+                pending.append(target)
+                callers[target].add(key)
+            else:
+                external[dep].add(key)
+                if dep not in ('@ohos:deviceInfo', '@ohos:hilog', '@ohos:systemParameterEnhance'):
+                    blocked.add(key)
+
+    def independent(excluded):
+        # Propagate even through circular imports. Dynamic lookups remain unknown.
+        bad = excluded | missing
+        queue = list(bad)
+        while queue:
+            for caller in callers[queue.pop()] - bad:
+                bad.add(caller)
+                queue.append(caller)
+        return Counter(m for m,r in seen - bad - json_nodes)
+    return {'json':sorted(json_nodes), 'no_external':independent(set().union(*external.values())),
+            'only_worker_apis':independent(blocked), 'records':len(seen), 'per_module':Counter(m for m,r in seen),
+            'unresolved':sorted(missing), 'direct_external_importers':{k:len(v) for k,v in external.items()}}
+
+
+def inventory():
+    elf, packaged, packages, layouts, shared = Counter(), Counter(), Counter(), Counter(), Counter()
+    modules, graph = {}, {}
+    mismatches = []
+    for path in sorted(ROOT.rglob('*')):
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open('rb') as f:
+            cpu = arch(f.read(20))
+        if cpu:
+            elf[cpu] += 1
+        if path.suffix not in ('.hap', '.hsp'):
+            continue
+        with zipfile.ZipFile(path) as z:
+            packages[path.suffix] += 1
+            libs = defaultdict(set)
+            for item in z.infolist():
+                if not item.filename.endswith('.so'):
+                    continue
+                with z.open(item) as f:
+                    tag = arch(f.read(20)) or 'non-ELF'
+                if item.filename.startswith('libs/arm64-v8a/') and tag != 'aarch64':
+                    mismatches.append([str(path.relative_to(ROOT)), item.filename, tag])
+                packaged[tag] += 1
+                libs[tag].add(Path(item.filename).name)
+            layouts[path.suffix+' '+('+'.join(sorted(libs)) or 'no .so')] += 1
+            if 'aarch64' in libs:
+                shared['arm64 members by basename'] += len(libs['aarch64'])
+                shared['matching x86_64 basename in same archive'] += len(libs['aarch64'] & libs.get('x86_64',set()))
+            if path.parent != SCENE:
+                continue
+            module = json.loads(z.read('module.json'))['module']
+            name = module['name']
+            data = z.read('ets/modules.abc') if 'ets/modules.abc' in z.namelist() else b''
+            digest = hashlib.sha256(data).hexdigest()
+            if name == ENTRY[0] and digest != DIGEST:
+                raise ValueError('unexpected PC SceneBoard')
+            if name in modules:
+                raise ValueError('duplicate SceneBoard module')
+            table = records(data) if data else {}
+            modules[name] = dict(file=path.name, abc_bytes=len(data), sha256=digest,
+                                 records=len(table), libs={k:sorted(v) for k,v in libs.items()})
+            graph.update({(name,k):v for k,v in table.items()})
+    if ENTRY not in graph:
+        raise ValueError('missing SceneBoard service')
+    return dict(arm64_path_mismatches=mismatches, loose_elf=elf, packages=packages, packaged_so=packaged, layouts=layouts,
+                same_name=shared, scene_modules=modules, scene_entry=trace(graph, ENTRY))
+
+
+if __name__ == '__main__':
+    print(json.dumps(inventory(), indent=2, sort_keys=True))

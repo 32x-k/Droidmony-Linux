@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Exercise the Linux equivalent of the shared Startup, Stage and Rate code."""
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode=True
+from ui_language import select
+select('ja')
+from status import Live, Rate, Startup, Status, read
+
+
+class Tests(unittest.TestCase):
+    def test_renderers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp)
+            for name,label in [('RADV','RADV iGPU'),('ARM64','ARM64 CPU'),('x86_64','x86_64 CPU'),('bad','')]:
+                (d/'renderer').write_text(name)
+                s=Status()
+                s.update(d,False,False)
+                self.assertEqual(s.renderer,label)
+
+    def test_network(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp)
+            for key,label in [('none','オフライン'),('local','ローカルのみ'),
+                              ('internet','外部通信許可'),('unknown','通信設定不明')]:
+                (d/'network').write_text(key)
+                s=Status()
+                s.update(d,False,False)
+                self.assertEqual(s.network,label)
+
+    def test_startup_chunks(self):
+        log=b''.join(b'<6>ServiceLaunch name: bootevent.'+n+b'[init]' for n in
+                     (b'samgr.ready',b'wms.ready',b'launcher.ready',b'bms.main.bundles.ready'))
+        log+=b''.join(b'<6>ServiceStart started info '+n+b'(pid 7 uid 0)' for n in
+                      (b'samgr',b'render_service',b'samgr',b'foundation'))
+        log+=b'<6>Handle set param msgId 2 pid 9 key: bootevent.samgr.ready'
+        log+=b'<6>Handle set param msgId 2 pid 9 key: bootevent.bootanimation.ready'
+        for step in (1,3,11,37,4096):
+            s=Startup()
+            for i in range(0,len(log),step):
+                before=s.percent
+                s.feed(log[i:i+step])
+                self.assertGreaterEqual(s.percent,before)
+            s.feed(b'')
+            self.assertEqual(s.offset,len(log))
+            self.assertEqual((len(s.started),s.steps,len(s.wanted),s.program),(3,1,4,'foundation'))
+            self.assertEqual(s.percent,17)
+            s.feed(b'<6>Handle set param msgId 2 pid 9 key: bootevent.launcher.ready<6>')
+            self.assertTrue(s.up)
+            self.assertEqual(s.percent,99)
+
+    def test_rate(self):
+        r=Rate()
+        self.assertEqual(r.ask(0,5000000),0)
+        # Match Rate.kt even when timestamps or the 20-bit counter wrap.
+        n,t=0xffff0,(1<<44)-62000
+        for k in range(1,201):
+            n+=1
+            t+=8333
+            last=((t<<20)|(n&0xfffff))&0xffffffffffffffff
+            if k%12==0 or k%25==0:
+                r.ask(last,t+3000)
+        self.assertEqual(r.ask(last,t+200000),120)
+        self.assertEqual(r.ask(last,t+301000),0)
+        t+=2000000
+        for k in range(1,31):
+            t+=33333
+            n+=1
+            if k%3==0:
+                r.ask(((t<<20)|(n&0xfffff))&0xffffffffffffffff,t)
+        self.assertEqual(r.fps,30)
+
+    def test_lifecycle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp)
+            s=Status()
+            s.update(d,False,False,0)
+            self.assertEqual((s.phase,s.percent),('PREPARE',0))
+            for sec,samgr,render,phase in [(2,0,0,'INIT'),(7,1,0,'SERVICES'),(8,1,1,'GRAPHICS')]:
+                (d/'meter').write_text(f'{sec} 156 23 112640 {samgr} {render} 0\n')
+                s.update(d,False,False,sec)
+                self.assertEqual(s.phase,phase)
+            self.assertEqual((s.count,s.cpu,s.memory),(156,23,110*1024**2))
+            (d/'inspect.log').write_text('guest$ param get bootevent.launcher.ready\ntrue\n'
+                  'guest$ param get bootevent.boot.completed\nfalse\n')
+            s.update(d,True,True,9)
+            self.assertEqual(s.phase,'PICTURE')
+            (d/'inspect.log').write_text('guest$ param get bootevent.boot.completed\ntrue \n')
+            s.update(d,True,False,10)
+            self.assertEqual((s.phase,s.percent),('DISPLAY',100))
+            s.update(d,True,True,11)
+            self.assertEqual(s.phase,'READY')
+            self.assertEqual(s.label,'動作中')
+            (d/'meter').write_text('11 156 23 112640 1 1 1\n')
+            s.update(d,True,True,11)
+            self.assertEqual(s.label,'初期設定中')
+            late=Status()
+            late.update(d,True,True,11)
+            self.assertIsNone(late.boot_time)
+            (d/'checked-at').write_text('5\n')
+            late.update(d,True,True,12)
+            self.assertEqual(late.boot_time,5)
+            (d/'panel-power').write_text('0')
+            late.update(d,True,True,13)
+            self.assertTrue(late.asleep)
+            (d/'panel-power').write_text('1')
+            late.update(d,True,True,14)
+            self.assertFalse(late.asleep)
+            s.update(d,True,True,21)
+            self.assertEqual(s.phase,'STALE')
+            (d/'poweroff').touch()
+            s.update(d,True,True,22)
+            self.assertEqual(s.phase,'STOPPING')
+            (d/'finished').write_text('125\n')
+            s.update(d,True,True,23)
+            self.assertEqual((s.phase,s.exit),('OFF',125))
+            self.assertNotEqual(s.label,'正常終了')
+
+    def test_bad_or_torn_display(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp)
+            live=Live()
+            f=d/'frame.live'
+            f.write_bytes(b'bad')
+            with self.assertRaises(ValueError):
+                live.frame(d)
+            (d/'link').symlink_to(f)
+            self.assertEqual(read(d/'link'),b'')
+            with f.open('wb') as stream:
+                stream.write(struct.pack('<QQQQ',1,1,1,0))
+                stream.truncate(live.header.size+live.size)
+            try:
+                self.assertIsNone(live.frame(d))
+                self.assertFalse(live.visible)
+                self.assertEqual(live.seq,0)
+            finally:
+                live.close()
+
+
+if __name__=='__main__':
+    unittest.main(verbosity=2)

@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Compare native/guest packet layouts to Khronos headers without linking or running Vulkan."""
+from pathlib import Path
+import re
+import subprocess as sp
+import sys
+import tempfile
+
+obj,include,sdk=map(Path,sys.argv[1:])
+header=(obj/'dm_vk.h').read_text()
+packets=(obj/'packets.h').read_text()
+types=re.findall(r'^(?:struct|union) (Vk\w+) \{ (.*?) \};$',header,re.M)
+args=re.findall(r'^typedef struct \{ (.*?) \} (Args_vk\w+);$',packets,re.M)
+if len(args)!=371 or len(types)!=(23 if 'Args_vkGetMemoryFdPropertiesKHR' in packets else 10):
+    sys.exit('Unexpected Vulkan ABI inventory')
+values=[]
+for name,fields in types+[(n,f) for f,n in args]:
+    values.extend([f'sizeof({name})',f'_Alignof({name})'])
+    for field in fields.rstrip(';').split(';'):
+        member=re.search(r'(\w+)(?:\[\w+\])?$',field.strip())[1]
+        values.append(f'offsetof({name},{member})')
+for key in re.findall(r'^#define (VK_\w+) ',header,re.M):
+    if key.endswith('_EXTENSION_NAME'):
+        values.extend(f'{key}[{i}]' for i in range(len('VK_AMD_device_coherent_memory')+1))
+    else:
+        values.append(key)
+body=('#include <stddef.h>\n#include "packets.h"\n'
+      'const unsigned long layout[] __attribute__((section(".dmabi")))={\n'
+      +',\n'.join(values)+'};\n')
+reference=None
+with tempfile.TemporaryDirectory(dir=obj) as tmp:
+    d=Path(tmp)
+    for target in ([],['--target=aarch64-linux-musl','--sysroot='+str(sdk)]):
+        for prefix in ('#define VK_NO_PROTOTYPES\n#include <vulkan/vulkan.h>','#include "dm_vk.h"'):
+            sp.run(['clang',*target,'-std=gnu11','-Werror','-I'+str(include),'-I'+str(obj),
+                    '-x','c','-c','-','-o',d/'probe.o'],text=True,input=prefix+'\n'+body,check=True)
+            sp.run(['llvm-objcopy','-O','binary','--only-section=.dmabi',d/'probe.o',d/'layout'],check=True)
+            data=(d/'layout').read_bytes()
+            if len(data)!=8*len(values):
+                sys.exit('Missing LP64 layout data')
+            if reference is None:
+                reference=data
+            if reference!=data:
+                offset=next(i for i,(x,y) in enumerate(zip(reference,data)) if x!=y)
+                sys.exit('Vulkan ABI mismatch at '+values[offset//8])
+print('OK  Vulkan XML vs Khronos headers on x86_64 and AArch64:',len(values),'layout and constant checks')

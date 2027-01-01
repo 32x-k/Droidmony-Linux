@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Exercise direct and indirect A64 jumps and executable mapping invalidation under linux-user."""
+import argparse
+import math
+from pathlib import Path
+import resource
+import statistics
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]/'build/linux'
+candidate = root/'qemu-build/qemu-aarch64'
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--compare', type=Path, help='trusted baseline qemu-aarch64 binary')
+args = parser.parse_args()
+# Each entry occupies 16 bytes and returns its own index. A read-only interval
+# between passes forces QEMU to discard and rebuild the executable mappings.
+source = """
+.global _start
+_start:
+    adr x19, functions
+    mov x20, #PASSES
+    mov x21, #0
+    mov x22, #0
+1:
+    mov x0, x19
+    mov x1, #16384
+    mov x2, #1
+    mov x8, #226
+    svc #0
+    cbnz x0, 3f
+    mov x0, x19
+    mov x1, #16384
+    mov x2, #5
+    mov x8, #226
+    svc #0
+    cbnz x0, 3f
+    mov x23, #LOOPS
+2:
+    add x22, x22, #509
+    and x22, x22, #1023
+    add x9, x19, x22, lsl #4
+    blr x9
+    cmp x0, x22
+    b.ne 3f
+    add x21, x21, x0
+    subs x23, x23, #1
+    b.ne 2b
+    subs x20, x20, #1
+    b.ne 1b
+    str x21, [sp, #-16]!
+    mov x0, #1
+    mov x1, sp
+    mov x2, #8
+    mov x8, #64
+    svc #0
+    cmp x0, #8
+    b.ne 3f
+    mov x0, #0
+    b 4f
+3:
+    mov x0, #1
+4:
+    mov x8, #93
+    svc #0
+.p2align 16
+functions:
+.set idx, 0
+.rept 1024
+    bti c
+    mov x0, #idx
+    ret
+    nop
+    .set idx, idx+1
+.endr
+"""
+
+
+# Call across pages, then replace the instruction on the destination page.
+# The translated caller remains mapped throughout. It must not keep using
+# the old callee. Finally revoke execute permission without changing the
+# bytes, then require a fault at the callee. Never use a writable RX page.
+direct = """
+.global _start
+_start:
+    adr x19, target
+    mov x20, #1
+again:
+    mov x21, #64
+1:
+    bl target
+    cmp w0, w20
+    b.ne fail
+    subs x21, x21, #1
+    b.ne 1b
+    cmp x20, #2
+    b.eq revoke
+    mov x0, x19
+    mov x1, #16384
+    mov x2, #3
+    mov x8, #226
+    svc #0
+    cbnz x0, fail
+    ldr w3, replacement
+    str w3, [x19]
+    mov x0, x19
+    mov x1, #16384
+    mov x2, #5
+    mov x8, #226
+    svc #0
+    cbnz x0, fail
+    mov x20, #2
+    b again
+revoke:
+    mov x0, #11
+    adr x1, action
+    mov x2, #0
+    mov x3, #8
+    mov x8, #134
+    svc #0
+    cbnz x0, fail
+    mov x0, x19
+    mov x1, #16384
+    mov x2, #1
+    mov x8, #226
+    svc #0
+    cbnz x0, fail
+    mov x20, #3
+    b again
+fault:
+    cmp w0, #11
+    b.ne fail
+    cmp x20, #3
+    b.ne fail
+    ldr w2, [x1, #8]
+    cmp w2, #2
+    b.ne fail
+    ldr x2, [x1, #16]
+    adr x3, target
+    cmp x2, x3
+    b.eq done
+fail:
+    mov x0, #1
+    b exit
+done:
+    mov x0, #0
+exit:
+    mov x8, #93
+    svc #0
+replacement:
+    mov w0, #2
+.p2align 3
+action:
+    .quad fault, 4, 0, 0
+.p2align 16
+target:
+    mov w0, #1
+    ret
+    .space 16376
+"""
+
+
+def assemble(asm, guest):
+    subprocess.run(['clang','--target=aarch64-linux-gnu','-nostdlib','-static','-fuse-ld=lld',
+                    '-x','assembler','-','-o',guest],input=asm,text=True,check=True)
+
+
+def probe(binary, flags=()):
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    result = subprocess.run([binary, *flags, guest], check=True, capture_output=True, timeout=20)
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    if result.stdout != (sum(range(1024))*passes*(loops//1024)).to_bytes(8, 'little'):
+        raise RuntimeError('incorrect return values')
+    return (after.ru_utime-before.ru_utime) + (after.ru_stime-before.ru_stime)
+
+
+with tempfile.TemporaryDirectory(dir=root, prefix='test-tb-') as folder:
+    guest = Path(folder)/'branches'
+    assemble(direct, guest)
+    for flags in ([], ['-one-insn-per-tb'], ['-d','nochain']):
+        subprocess.run([candidate, *flags, guest], check=True, timeout=20)
+    print('OK  cross-page direct calls see both replacement and execute revocation')
+    for passes, loops in [(3, 1024), (8, 1048576)]:
+        asm = source.replace('PASSES',str(passes)).replace('LOOPS',str(loops))
+        assemble(asm, guest)
+        probe(candidate)
+        if loops == 1024:
+            probe(candidate, ['-one-insn-per-tb'])
+            probe(candidate, ['-d','nochain'])
+            print('OK  1024 A64 targets, permissions, one-insn-per-tb and nochain')
+        elif args.compare:
+            ratios = []
+            for group in range(8):
+                t = {'A': [], 'B': []}
+                for mode in ('ABBA' if group%2 == 0 else 'BAAB'):
+                    t[mode].append(probe(args.compare if mode=='A' else candidate))
+                ratios.append(sum(t['A']) / sum(t['B']))
+                print(group+1, t, flush=True)
+            wins = sum(r>1 for r in ratios)
+            n = sum(r!=1 for r in ratios)
+            p = min(1, 2*sum(math.comb(n,i) for i in range(min(wins,n-wins)+1))/2**n)
+            print(f'CPU ratio {statistics.median(ratios):.3f}x wins={wins}/{n} sign p={p:.5f}')
+    print('OK  8388608 indirect calls checked')

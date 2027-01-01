@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Read only aggregate counters for a matching, isolated PC network namespace."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+sys.dont_write_bytecode=True
+from events import current
+from status import read
+
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('profile')
+p.add_argument('--samples',type=int,default=1,choices=range(1,61),metavar='N')
+a=p.parse_args()
+try:
+    d=current(a.profile)
+except (OSError,ValueError):
+    sys.exit('No matching PC with external networking')
+if (d.is_symlink() or read(d/'power-control',64).strip()!=a.profile.encode() or
+        (d/'finished').exists() or read(d/'network',16)!=b'internet'):
+    sys.exit('No matching PC with external networking')
+local=Path('/proc/self/ns/net')
+procs=subprocess.run(['pgrep','-u',str(os.getuid()),'-x','supervise'],capture_output=True,text=True)
+def belongs(proc):
+    try:
+        return (not local.samefile(proc/'ns/net') and d.samefile(proc/'root/box/run') and
+                (proc/'root/dm/supervise').samefile(proc/'exe'))
+    except OSError:
+        return False
+
+targets=[Path('/proc')/pid for pid in procs.stdout.split()
+         if pid.isnumeric() and belongs(Path('/proc')/pid)]
+if len(targets)!=1:
+    sys.exit('PC supervisor is not visible. Run in the launcher environment.')
+proc=targets[0]
+
+for i in range(a.samples):
+    if i:
+        time.sleep(2)
+    if not belongs(proc) or (d/'finished').exists():
+        sys.exit('PC exited')
+    counters={}
+    for line in (proc/'net/dev').read_text().splitlines():
+        name,_,v=line.partition(':')
+        if name.strip()=='eth0':
+            fields=list(map(int,v.split()))
+            counters.update(rx=fields[0],tx=fields[8],rx_packets=fields[1],tx_packets=fields[9])
+    lines=(proc/'net/snmp').read_text().splitlines()
+    for names,values in zip(lines[::2],lines[1::2]):
+        group=names.split()[0]
+        if group not in ('Tcp:','Udp:'): continue
+        for key,n in zip(names.split()[1:],values.split()[1:]):
+            if key in ('ActiveOpens','CurrEstab','InSegs','OutSegs','RetransSegs',
+                       'AttemptFails','InDatagrams','OutDatagrams','InErrors'):
+                counters[group[:-1]+key]=int(n)
+    if 'rx' not in counters: sys.exit('No private eth0')
+    print(' '.join(f'{k}={v}' for k,v in counters.items()),flush=True)

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Build the three PC drivers from the upstream chip sources in a private tree.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+out=build/linux/chip
+cache=build/linux/chip-cache
+mkdir -p "$cache"
+[[ ! -e $out && ! -L $out ]] || { echo "Already exists: $out. Keep it for existing profiles and use a fresh build tree." >&2; exit 1; }
+stage=$(mktemp -d build/linux/chip-build.XXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+dest=$stage/build/chip
+mkdir -p "$dest"/{src,libcxx-inc}
+cp chip/inc/__config_site "$dest/libcxx-inc/"
+fetch() {
+    local name=$1 file=$cache/$1.$2 url=$3 digest
+    digest=$(awk -v f="${file##*/}" '$2==f {print $1}' linux/chip.sha256)
+    [[ $digest =~ ^[a-f0-9]{64}$ ]] || exit 1
+    if [[ ! -f $file ]]; then
+        curl -fLsS --retry 2 --proto '=https' "$url" -o "$stage/download"
+        echo "$digest  $stage/download" | sha256sum -c -
+        mv "$stage/download" "$file"
+    fi
+    echo "$digest  $file" | sha256sum -c -
+    mkdir "$dest/src/$name"
+    tar --no-same-owner -xf "$file" --strip-components=1 -C "$dest/src/$name"
+}
+while read -r repo rev; do
+    [[ -z $repo || $repo == \#* ]] && continue
+    fetch "$repo" tar.gz "https://codeload.github.com/openharmony/$repo/tar.gz/$rev"
+done < chip/sources.txt
+fetch libcxx tar.xz https://github.com/llvm/llvm-project/releases/download/llvmorg-15.0.7/libcxx-15.0.7.src.tar.xz
+while read -r path; do
+    LC_ALL=C sed -i 's/\r$//' "$dest/src/$path"
+done < <(sed -n 's|^+++ b/||p' chip/msh.patch)
+patch --batch --fuzz=0 -d "$dest/src" -p1 < chip/msh.patch
+sysroot=$(linux/sysroot --chip)
+box=(bwrap --unshare-all --die-with-parent --clearenv --setenv PATH /usr/bin:/bin
+    --ro-bind /usr /usr --symlink usr/bin /bin --ro-bind /lib /lib --ro-bind /lib64 /lib64
+    --dev /dev --proc /proc --tmpfs /tmp --ro-bind chip /src/chip --ro-bind tools /src/tools
+    --bind "$stage/build" /src/build --chdir /src)
+"${box[@]}" sh -ec 'LLD=/usr/bin/ld.lld sh chip/names.sh build/o/firmware; sh chip/gen.sh'
+"${box[@]}" --ro-bind "$sysroot/usr/include" /usr/include \
+    --ro-bind "$stage/build/o/firmware" /firmware sh -ec '
+    sh chip/build_huks.sh
+    sh chip/build_auth.sh user_auth
+    sh chip/build_auth.sh pin_auth'
+layer=$stage/layer
+mkdir -p "$layer/vendor/lib64/passthrough/indirect"
+for name in libpin_auth_interface_service_3.0.z.so libuser_auth_interface_service_4.1.z.so passthrough/indirect/libhuks_ca_hdi.z.so; do
+    path=vendor/lib64/$name
+    cp "$dest/${name##*/}" "$layer/$path"
+    LC_ALL=C readelf -h "$layer/$path" > "$stage/header"
+    grep -q 'Machine:.*AArch64' "$stage/header"
+    grep -q 'Type:.*DYN' "$stage/header"
+    (cd "$layer"; sha256sum "$path" >> .dm-chip)
+done
+mv -T "$layer" "$out"

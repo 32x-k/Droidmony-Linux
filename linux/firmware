@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+mkdir -p build/linux
+if [[ -z ${JAVA_HOME:-} && -x $HOME/.jdks/jdk-21/bin/java ]]; then JAVA_HOME=$HOME/.jdks/jdk-21; fi
+java=${JAVA_HOME:+$JAVA_HOME/bin/}java
+dirs=( "${GRADLE_USER_HOME:-$HOME/.gradle}"/wrapper/dists/gradle-9.4.1-bin/*/gradle-9.4.1/lib )
+lib=${KOTLIN_LIB:-${dirs[0]}}
+case ${1:-} in
+    board|provision|extract|loader) ;;
+    *) echo 'Use a local file: extract, loader, board or provision' >&2; exit 2 ;;
+esac
+out=build/linux/local-firmware.jar
+upstream=shared/src/jvmMain/kotlin/Firmware.kt
+case $(sha256sum "$upstream" | cut -d' ' -f1) in
+    e5cd592eb44a448c85dda51fd62b7c386a846872cfc84be2a27727a0e61c4d99) ranges='215,263p;379,395p' ;;
+    0836db64570732ae12da0284b9d919f9d5435412d3a8eebf64f5fd442f6d878c) ranges='231,279p;395,411p' ;;
+    *) echo 'Unexpected Firmware.kt. Review the offline source selection.' >&2; exit 1 ;;
+esac
+sources=(shared/src/jvmMain/kotlin/{Chip,Der}.kt shared/src/commonMain/kotlin/*.kt linux/FirmwareTool.kt)
+for f in "${sources[@]}" "$upstream" "$0"; do
+    if [[ $f -nt $out ]]; then
+        # A parallel boot must not read a half-written compiler output.
+        jar=$(mktemp build/linux/firmware-XXXXXXXX.jar)
+        local_src=$(mktemp build/linux/offline-XXXXXXXX.kt)
+        trap 'rm -f -- "$jar" "$local_src"' EXIT
+        # Only file input, package parsing, extraction, ramdisk and loader.
+        # Excludes the network client, download catalog and app modifications.
+        sed -n "1,3p;6,11p;18,28p;79,81p;86p;88p;$ranges" "$upstream" > "$local_src"
+        echo '}' >> "$local_src"
+        sources+=("$local_src")
+        if command -v kotlinc >/dev/null; then
+            kotlinc -jvm-target 17 -include-runtime "${sources[@]}" -d "$jar"
+        else
+            [[ -d $lib ]] || { echo "Install kotlinc or set KOTLIN_LIB to Gradle's lib directory" >&2; exit 1; }
+            stdlib=( "$lib"/kotlin-stdlib-[0-9]*.jar )
+            "$java" -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib \
+                -cp "${stdlib[0]}" -jvm-target 17 -d "$jar" "${sources[@]}"
+        fi
+        mv -f "$jar" "$out"
+        rm -f -- "$local_src"
+        trap - EXIT
+        break
+    fi
+done
+if [[ $1 == extract && native/image.cc -nt build/linux/image ]]; then
+    clang++ -std=c++20 -O2 -DMAIN -o build/linux/image native/image.cc
+fi
+exec "$java" -Xmx2g -cp "$out:$lib/*" droidmony.linux.FirmwareToolKt "$@"

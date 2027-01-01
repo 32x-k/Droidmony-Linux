@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Exercise all host UI languages without starting a guest or using a GPU."""
+import os
+from pathlib import Path
+import runpy
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+sys.dont_write_bytecode=True
+os.environ['QT_QPA_PLATFORM']='offscreen'
+os.environ['GSETTINGS_BACKEND']='memory'
+from PySide6.QtWidgets import QApplication
+from ui_language import resolve,select
+from status import Status
+
+here=Path(__file__).resolve().parent
+app=QApplication([])
+
+
+class LanguageTests(unittest.TestCase):
+    def test_precedence(self):
+        self.assertEqual(resolve(env={}), 'en')
+        self.assertEqual(resolve(env={'LANG':'ja_JP.UTF-8'}), 'ja')
+        self.assertEqual(resolve(env={'LC_MESSAGES':'en_US','LANG':'ja'}), 'en')
+        self.assertEqual(resolve(env={'LC_ALL':'ja-JP','LC_MESSAGES':'en'}), 'ja')
+        self.assertEqual(resolve(env={'LANGUAGE':'fr:ja:en','LANG':'C'}), 'ja')
+        self.assertEqual(resolve('en',{'LANGUAGE':'ja'}), 'en')
+        self.assertEqual(resolve('ja',{'LC_ALL':'C'}), 'ja')
+        self.assertEqual(resolve(env={'LANG':'fr_FR'}), 'en')
+        self.assertEqual(resolve(env={'LANG':'zh_CN.UTF-8'}), 'zh')
+        self.assertEqual(resolve(env={'LANGUAGE':'zh-Hans:en'}), 'zh')
+        self.assertEqual(resolve('zh',{'LANG':'ja'}), 'zh')
+        self.assertRaises(ValueError,resolve,'invalid')
+
+    def test_viewer(self):
+        panel=runpy.run_path(str(here/'view'))['Panel']
+        for lang,start,sleep,wake,network in [
+            ('zh','启动 demo','息屏','点亮屏幕','已启用互联网连接'),
+            ('en','Start demo','Sleep','Wake display','Internet enabled'),
+            ('ja','demo を起動','消灯','画面を点灯','外部通信許可')]:
+            select(lang)
+            with patch.dict(panel.__init__.__globals__, {"current":Mock(side_effect=FileNotFoundError)}):
+                w=panel(pc='arm64',profile='demo')
+                w.timer.stop()
+                w.overlay.s.network_mode=b'internet'
+                self.assertEqual(w.overlay.s.network,network)
+                for button,text in [(w.start_button,start),(w.sleep_button,sleep),(w.wake_button,wake)]:
+                    button.ensurePolished()
+                    self.assertEqual(button.text(),text)
+                    self.assertLessEqual(button.fontMetrics().horizontalAdvance(text),button.width())
+                w.close()
+
+    def test_monitor_refresh(self):
+        # Run with a synthetic session and no event loop.
+        for lang,expected in [('zh','运行中'),('ja','実行中'),('en','Running')]:
+            with tempfile.TemporaryDirectory() as folder:
+                base=Path(folder)
+                d=base/'tmpdemo'
+                d.mkdir()
+                (base/'latest').write_text(d.name)
+                (d/'tasks.log').write_text('--- t=1 ---\n123 0 2 3 render_service\n')
+                (d/'renderer').write_text('ARM64')
+                with patch.object(sys,'argv',['monitor.py','--lang',lang]), \
+                     patch('PySide6.QtWidgets.QApplication',return_value=app), \
+                     patch.object(app,'exec',return_value=0),patch('sys.exit'):
+                    data=runpy.run_path(str(here/'monitor.py'))
+                data['timer'].stop()
+                refresh=data['refresh']
+                refresh.__globals__['base']=base
+                refresh()
+                refresh()
+                self.assertIsInstance(refresh.__globals__['state'],Status)
+                self.assertIn(expected,data['status'].text())
+                data['w'].close()
+
+
+if __name__=='__main__':
+    unittest.main()

@@ -1,0 +1,271 @@
+Droidmony Linux port, modified 2026-12-30 through 2027-01-01, notices updated 2027-01-01.
+Base QEMU d82d183997549b1c62836a19621dad1cb48fbaf5.
+See linux/LICENSE-AUDIT.md and licenses/ for notices and terms.
+  accel/tcg/tb-maint.c (LGPL-2.1-or-later)
+  linux-user/aarch64/cpu_loop.c (GPL-2.0-or-later)
+
+diff --git a/accel/tcg/tb-maint.c b/accel/tcg/tb-maint.c
+index 4313864..810b348 100644
+--- a/accel/tcg/tb-maint.c
++++ b/accel/tcg/tb-maint.c
+@@ -773,6 +773,12 @@ void tb_flush__exclusive_or_serial(void)
+     CPUState *cpu;
+
+     trace_tb_flush();
++#ifdef CONFIG_USER_ONLY
++    if (g_strcmp0(getenv("DM_TCG_STATS"), "1") == 0) {
++        fprintf(stderr, "tcg-reset pid=%d used=%zu capacity=%zu\n",
++                (int)getpid(), tcg_code_size(), tcg_code_capacity());
++    }
++#endif
+     assert(tcg_enabled());
+     /* Note that cpu_in_serial_context checks cpu_in_exclusive_context. */
+     assert(!runstate_is_running() ||
+diff --git a/linux-user/aarch64/cpu_loop.c b/linux-user/aarch64/cpu_loop.c
+index e7f643d..3c0bcb6 100644
+--- a/linux-user/aarch64/cpu_loop.c
++++ b/linux-user/aarch64/cpu_loop.c
+@@ -18,6 +18,7 @@
+  */
+
+ #include "qemu/osdep.h"
++#include <dlfcn.h>
+ #include "qemu.h"
+ #include "user-internals.h"
+ #include "user/cpu_loop.h"
+@@ -26,6 +27,8 @@
+ #include "semihosting/common-semi.h"
+ #include "target/arm/syndrome.h"
+ #include "target/arm/cpu-features.h"
++#include <zlib.h>
++#include "exec/mmap-lock.h"
+
+ /* Use the exception syndrome to map a cpu exception to a signal. */
+ static void signal_for_exception(CPUARMState *env, vaddr addr)
+@@ -153,6 +156,216 @@ static void signal_for_exception(CPUARMState *env, vaddr addr)
+     force_sig_fault(si_signo, si_code, addr);
+ }
+
++/*
++ * An opt-in guest ABI for Droidmony's user-mode OS runtime. Only guest
++ * execution is redirected. Host syscall policy is completely independent.
++ * The single-threaded loader registers once, prior to starting the guest.
++ * Fork inherits this table, exec starts a fresh emulator and registers again.
++ */
++#define DM_REGISTER 0x444d0101
++#define DM_TEXT 0x2000000000ULL
++#define DM_SIZE 0x400000
++static bool dm_active;
++static bool dm_forward[1024];
++
++/*
++ * Optional same-address, LP64 Vulkan adapter for a trusted local PC image.
++ * Only the launcher can supply the host adapter, at a fixed private mount.
++ * The ABI contains a generated command index, never a host function address.
++ */
++#define DM_ICD_CALL 0x444d0102
++typedef uint64_t (*DMIcdCall)(uint32_t op, const void *args, uint32_t bytes);
++
++static uint64_t dm_icd_call(CPUARMState *env)
++{
++    static DMIcdCall dispatch;
++    static gsize initialized;
++    uint64_t size = env->xregs[2];
++    uint64_t args[32];
++
++    if (guest_base || size > sizeof(args) || !size ||
++        env->xregs[0] > UINT32_MAX) {
++        return -TARGET_EINVAL;
++    }
++    if (g_once_init_enter(&initialized)) {
++        if (g_strcmp0(getenv("DM_NATIVE_ICD"), "1") == 0) {
++            void *lib = dlopen("/dm/mesa-adapter.so", RTLD_NOW | RTLD_LOCAL);
++            if (lib) {
++                dispatch = dlsym(lib, "dm_icd_dispatch_v1");
++            }
++            if (!dispatch) {
++                fprintf(stderr, "Droidmony native renderer: %s\n", dlerror());
++            }
++        }
++        g_once_init_leave(&initialized, 1);
++    }
++    if (!dispatch) {
++        return -TARGET_ENOSYS;
++    }
++    if (copy_from_user(args, env->xregs[1], size)) {
++        return -TARGET_EFAULT;
++    }
++    return dispatch(env->xregs[0], args, size);
++}
++
++/*
++ * Whole anonymous guest buffers only. Keep the guest mapping stable during
++ * native accesses. File mappings, device buffers and unsupported sizes use
++ * the regular guest routines. x16 says whether the operation was handled.
++ */
++#define DM_MOVE  0x444d0104
++#define DM_FILL  0x444d0105
++#define DM_EQUAL 0x444d0106
++#define DM_ZLIB  0x444d0107
++#define DM_CRC   0x444d0108
++#define DM_ADLER 0x444d0109
++static bool dm_fast_enabled;
++static bool dm_fast_test;
++
++static bool dm_memory(CPUARMState *env, unsigned op)
++{
++    abi_ulong dst = env->xregs[0], src = env->xregs[1], n = env->xregs[2];
++    bool compare = op == DM_EQUAL;
++    bool ok = false;
++
++    if (n < (compare ? 512 : 4096) || n > 4194304) {
++        return false;
++    }
++    WITH_MMAP_LOCK_GUARD() {
++        void *from = NULL;
++        void *to;
++        if (op != DM_FILL) {
++            from = lock_user(VERIFY_READ | PAGE_ANON, src, n, 1);
++            if (!from) {
++                return false;
++            }
++        }
++        to = lock_user((compare ? VERIFY_READ : VERIFY_WRITE) | PAGE_ANON,
++                       dst, n, compare);
++        if (to) {
++            ok = true;
++            if (compare) {
++                /* Preserve the firmware's exact nonzero comparison result. */
++                ok = !memcmp(to, from, n);
++            } else if (op == DM_MOVE) {
++                memmove(to, from, n);
++            } else {
++                memset(to, (uint8_t)src, n);
++            }
++            unlock_user(to, dst, compare ? 0 : n);
++        }
++        if (from) {
++            unlock_user(from, src, 0);
++        }
++    }
++    return ok;
++}
++
++/* uncompress and uncompress2. Publish no partial data on decoder failure. */
++static bool dm_unzip(CPUARMState *env)
++{
++    uint64_t cap = env->xregs[1], n = env->xregs[3];
++    g_autofree uint8_t *input = NULL;
++    g_autofree uint8_t *output = NULL;
++    uLongf produced = cap;
++    uLong used = n;
++
++    if (!n || n > 8388608 || cap < 4096 || cap > 16777216) {
++        return false;
++    }
++    input = g_try_malloc(n);
++    output = g_try_malloc(cap);
++    if (!input || !output || copy_from_user(input, env->xregs[2], n) ||
++        uncompress2(output, &produced, input, &used) != Z_OK ||
++        copy_to_user(env->xregs[0], output, produced)) {
++        return false;
++    }
++    env->xregs[1] = produced;
++    env->xregs[3] = used;
++    return true;
++}
++
++/* A bounded, read-only zlib operation. File mappings and short buffers
++ * stay with the guest. Never retain a guest pointer after the call. */
++static bool dm_checksum(CPUARMState *env, unsigned op)
++{
++    uint64_t seed = env->xregs[0], addr = env->xregs[1], n = env->xregs[2];
++
++    if (seed > UINT32_MAX || n < 4096 || n > 1048576) {
++        return false;
++    }
++    WITH_MMAP_LOCK_GUARD() {
++        void *src = lock_user(VERIFY_READ | PAGE_ANON, addr, n, 1);
++        if (!src) {
++            return false;
++        }
++        env->xregs[0] = op == DM_CRC ? crc32(seed, src, n)
++                                     : adler32(seed, src, n);
++        unlock_user(src, addr, 0);
++    }
++    return true;
++}
++
++static bool dm_dispatch(CPUARMState *env)
++{
++    uint64_t nr = env->xregs[8];
++    bool in_runtime = env->pc - DM_TEXT < DM_SIZE;
++
++    if (unlikely(dm_active && nr >= DM_MOVE && nr <= DM_ADLER)) {
++        bool ok = dm_fast_enabled &&
++            (nr >= DM_CRC ? dm_checksum(env, nr) :
++             nr == DM_ZLIB ? dm_unzip(env) : dm_memory(env, nr));
++        env->xregs[16] = ok;
++        if (ok && dm_fast_test) {
++            static unsigned reported;
++            unsigned bit = 1u << (nr - DM_MOVE);
++            if (!(qatomic_fetch_or(&reported, bit) & bit)) {
++                fprintf(stderr, "dm-fast: operation %u\n",
++                        (unsigned)(nr - DM_MOVE));
++            }
++        }
++        return true;
++    }
++    if (unlikely(dm_active && nr == DM_ICD_CALL)) {
++        env->xregs[0] = dm_icd_call(env);
++        return true;
++    }
++    if (unlikely(!dm_active && nr == DM_REGISTER && in_runtime)) {
++        uint64_t count = env->xregs[1];
++        bool table[ARRAY_SIZE(dm_forward)] = { 0 };
++
++        if (!count || count > ARRAY_SIZE(table)) {
++            env->xregs[0] = -TARGET_EINVAL;
++            return true;
++        }
++        for (uint64_t i = 0; i < count; i++) {
++            uint16_t n;
++            if (get_user_u16(n, env->xregs[0] + i * 2)) {
++                env->xregs[0] = -TARGET_EFAULT;
++                return true;
++            }
++            if (n >= ARRAY_SIZE(table)) {
++                env->xregs[0] = -TARGET_EINVAL;
++                return true;
++            }
++            table[n] = true;
++        }
++        memcpy(dm_forward, table, sizeof(table));
++        dm_fast_enabled = g_strcmp0(getenv("DM_FAST"), "1") == 0;
++        dm_fast_test = g_strcmp0(getenv("DM_FAST_PROBE"), "1") == 0;
++        dm_active = true;
++        env->xregs[0] = DM_REGISTER;
++        return true;
++    }
++    if (dm_active && !in_runtime && nr < ARRAY_SIZE(dm_forward) &&
++        dm_forward[nr]) {
++        /* The AArch64 handler uses si_code and the saved ucontext. */
++        force_sig_fault(TARGET_SIGSYS, TARGET_SYS_SECCOMP, env->pc);
++        return true;
++    }
++    return false;
++}
++
+ /* AArch64 main loop */
+ void cpu_loop(CPUARMState *env)
+ {
+@@ -170,6 +383,9 @@ void cpu_loop(CPUARMState *env)
+         case EXCP_SWI:
+             /* On syscall, PSTATE.ZA is preserved, PSTATE.SM is cleared. */
+             aarch64_set_svcr(env, 0, R_SVCR_SM_MASK);
++            if (dm_dispatch(env)) {
++                break;
++            }
+             ret = do_syscall(env,
+                              env->xregs[8],
+                              env->xregs[0],

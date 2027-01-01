@@ -1,8 +1,16 @@
+# Linux fork
+
+If you find a vulnerability in the Linux port, contact this fork’s maintainer privately. If you need a contact address, ask for one without disclosing the vulnerability. Keep technical details out of public posts. Do not attach firmware, profiles, credentials or unredacted logs. The reporting links and commitments below apply only to upstream Android releases.
+
+Linux への移植に固有の脆弱性を見つけたら、このリポジトリの管理者に個別に報告してください。連絡先がわからない場合は、問題の詳細を伏せて連絡方法を尋ねてください。ファームウェア、プロファイル、認証情報、未編集のログは添付しないでください。以下は本家の Android アプリに関する案内です。
+
+如果发现 Linux 移植项目的安全漏洞，请私下联系本仓库的维护者。如果不知道联系方式，请先询问，切勿公开漏洞细节。请勿附上固件、用户配置、凭据或未经脱敏的日志。以下报告渠道和承诺仅适用于上游 Android 应用。
+
 # Security
 
 [日本語](#セキュリティ) · [简体中文](#安全)
 
-**Reporting.** Please use [Report a vulnerability](https://github.com/NarYuki/Droidmony/security/advisories/new) on GitHub, which only the maintainer can read, and not a public issue. Useful are the version, the steps, and what an attacker gains. You will be told whether it is accepted, and when the fix is out you are named in the advisory unless you do not want that. Please keep it to yourself until then, or for 90 days at most.
+**Reporting.** Please use [Report a vulnerability](https://github.com/NarYuki/Droidmony/security/advisories/new) on GitHub, which only the maintainer can read, and not a public issue. Include the version, steps to reproduce the issue and its potential impact. You will be told whether it is accepted, and when the fix is out you are named in the advisory unless you do not want that. Please keep it to yourself until then, or for 90 days at most.
 
 **Versions.** Only the newest release gets fixes.
 
@@ -50,7 +58,7 @@ BA:FE:00:34:11:29:CB:9E:5A:88:29:D2:92:98:B9:EA:DC:49:93:22:EF:5C:E5:31:9B:37:C3
 - すべてのコンテナとそのプロセスは、Droidmonyという1つのアプリの権限で動きます。HarmonyOSの権限管理やSELinuxでは、コンテナやアプリをお互いから守れません。信用できないアプリをコンテナに入れないでください。
 - セキュリティチップはソフトウェアで再現しています。鍵はアプリのファイルとして保存され、ハードウェアではなくAndroidのサンドボックスで守られます。
 
-**APKが本物か確かめるには。** リリースは、上に書いたSHA-256の証明書で署名しています。`apksigner verify --print-certs` で確認できます。`gh attestation verify` を使うと、GitHubがどのコミットからビルドしたかも分かります。
+**APKの確認方法**　リリース用の署名証明書は、上記のSHA-256で識別できます。証明書を確認するコマンドは `apksigner verify --print-certs` です。GitHubがビルドに使ったコミットは `gh attestation verify` で確認できます。
 
 ---
 

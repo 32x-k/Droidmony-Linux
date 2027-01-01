@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Check the selected RADV device in a private, offline namespace."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode=True
+from igpu import mounts
+from maintenance import collect, KEY
+
+repo=Path(__file__).resolve().parents[1]
+build=repo/'build/linux'
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('--guest',action='store_true',help='also run the ARM64 Vulkan check through OHOS')
+p.add_argument('--readback',action='store_true',help='time and compare 1280x800 DMA-BUF reads')
+p.add_argument('--boot',action='store_true',help='include --guest and a one-time isolated PC boot test')
+p.add_argument('--start',metavar='PROFILE',help='after all tests, boot this stopped PC on the isolated LAN')
+p.add_argument('--seconds',type=int,default=7200,help='time limit in seconds for --start only')
+a=p.parse_args()
+if a.start is not None and (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,47}',a.start) or
+                            not 60<=a.seconds<=86400):
+    p.error('invalid profile name or time limit')
+try:
+    gpu=mounts()
+except (OSError,RuntimeError) as exc:
+    sys.exit(str(exc))
+probe=build/'radv/row-probe'
+if not probe.is_file():
+    sys.exit('Build the iGPU probe first')
+cmd=['bwrap','--die-with-parent','--unshare-all','--unshare-user','--disable-userns','--new-session',
+     '--clearenv','--proc','/proc','--dev','/dev','--tmpfs','/tmp',*gpu,
+     '--setenv','MESA_SHADER_CACHE_DISABLE','true','--ro-bind',str(probe),'/dm/row-probe']
+deps=subprocess.check_output(['ldd',probe],text=True)
+if 'not found' in deps:
+    sys.exit('Unresolved dependencies')
+for lib in sorted(set(re.findall(r'\s(/[^\s]+)\s+(?:\(|=>)',deps))):
+    cmd+=['--ro-bind',lib,lib]
+args=['--readback'] if a.readback else []
+result=subprocess.run(cmd+['--','/dm/row-probe',*args],timeout=60 if args else 30,
+                      stdout=subprocess.PIPE,check=True)
+sys.stdout.buffer.write(result.stdout)
+sys.stdout.flush()
+from igpu import check_rows
+try:
+    check_rows(result.stdout)
+except RuntimeError as exc:
+    sys.exit(str(exc))
+if a.guest or a.boot or a.start:
+    # No permanent profile, no credentials, no link to the host LAN.
+    r=subprocess.run([repo/'linux/run','--timeout','45','--igpu','--loader',build/'loader',
+                      build/'stock/root','/system/bin/dm-vk-probe','/system/lib64/libvulkan.so','system'],
+                     cwd=repo,capture_output=True,timeout=60)
+    expected=(b'GPU AMD Radeon',b'RADV STRIX_HALO',b'VK_OHOS_native_buffer=1',
+              b'VK_OHOS_external_memory=1',b'PASS 4096 RGBA8 pixels')
+    if r.returncode!=0 or any(x not in r.stdout for x in expected) or (
+            b'Droidmony: native RADV iGPU renderer initialized' not in r.stderr):
+        sys.stderr.buffer.write(r.stdout+r.stderr)
+        sys.exit('OHOS RADV check failed, exit '+str(r.returncode))
+    line=r.stderr.splitlines()[0].decode()
+    d=Path(line.removeprefix('Runtime log: ')).parent
+    if not line.startswith('Runtime log: ') or not KEY.fullmatch(d.name) or d.parent!=build/'sessions':
+        sys.exit('Invalid guest probe log')
+    if collect(build,apply=True,only={d.name})[0]!=1:
+        sys.exit('Probe session not reclaimed')
+    print('OK  OHOS Vulkan on Strix Halo, 4096 RGBA8 pixels, disposable guest removed',flush=True)
+if a.boot or a.start:
+    subprocess.run([repo/'linux/test-boot','--renderer','igpu','--audio','--local','--timeout','480'],
+                   cwd=repo,check=True)
+if a.start:
+    # A named profile is never stopped, reset, clicked or edited by the test.
+    # Use the normal launcher with the regular single-instance lock.
+    with tempfile.NamedTemporaryFile(dir=build,prefix='pc-igpu-',suffix='.log',delete=False) as log:
+        print('Desktop log:',log.name,flush=True)
+        os.dup2(log.fileno(),1)
+        os.dup2(log.fileno(),2)
+    os.execve(repo/'linux/boot',['linux/boot',a.start,str(a.seconds),'igpu','local'],
+              dict(os.environ,DM_AUDIO='1',DM_PRIVATE='0'))

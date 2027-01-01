@@ -1,15 +1,17 @@
-# Releasing
+# Releasing the upstream Android app
 
-**A release**
+These steps describe the upstream release workflow. It is disabled in the Linux fork.
 
-1. Raise `versionName` in `app/build.gradle.kts` (`versionCode` follows the commit count automatically), and write what is new into `docs/notes/VERSION.md`, in all three languages.
-2. If containers are built differently, look whether `Upgrade.kt` has its step, and try the upgrade of an old container.
+## Prepare a release
+
+1. Increment `versionName` in `app/build.gradle.kts` (`versionCode` follows the commit count automatically), and write what is new into `docs/notes/VERSION.md`, in all three languages.
+2. If the container format changed, check the migration step in `Upgrade.kt` and test it on an older container.
 3. Make a draft of the release on GitHub (Releases › Draft a new release, tag `v0.1.0`, **Save draft**) with the text for its page: the English and the Chinese part, then the contributors and thanks. Do not publish it by hand, or it has no APK.
-4. Get it onto `main`, wait for the build, then `git tag v0.1.0 && sh tools/release.sh v0.1.0 && git push origin v0.1.0`.
-5. GitHub checks the conditions and builds everything anew. Then it waits. The APK, not yet signed with the real key, can be downloaded from the run and tried.
-6. The owner approves it on the page of the run: Review deployments › release › Approve and deploy. Only then it is signed, the APK is added to the draft, and the draft is published. Refused, or not approved within 30 days, nothing is published.
+4. Merge the changes into `main`, wait for the build, then run `git tag v0.1.0 && sh tools/release.sh v0.1.0 && git push origin v0.1.0`.
+5. GitHub checks the release conditions, rebuilds the APK and waits for approval. Download the APK from the workflow run to test it before release signing.
+6. The owner approves it on the page of the run: Review deployments › release › Approve and deploy. Only then it is signed, the APK is added to the draft, and the draft is published. If the owner declines or the request expires after 30 days, the release stays unpublished.
 
-**When it starts.** Only a tag like `v1.2.3` starts a release, never a push to `main`. `tools/release.sh` stops it unless all of this is true:
+**When it starts.** Only a tag like `v1.2.3` starts a release, never a push to `main`. `tools/release.sh` requires all of the following conditions.
 
 - The owner of the repository has pushed the tag, and the repository is public.
 - The tag is the same as `versionName`, and its commit is in `main`.
@@ -21,7 +23,7 @@
 
 Started by hand (Actions › Release › Run workflow) it only builds.
 
-**What is written about a release.** The text of the draft is what is published. The app shows it, in the user's language or else in English, to everybody who has an older version: in a notification and when the app is opened. `docs/notes/VERSION.md` keeps the same text in the repository, with Japanese, which is left out on GitHub's page. So both have a fixed form. `python3 tools/notes.py docs/notes/VERSION.md` checks the file, `sh tools/draft.sh v0.1.0` the draft:
+**What is written about a release.** The text of the draft is what is published. The app shows it, in the user's language or else in English, to everybody who has an older version: in a notification and when the app is opened. `docs/notes/VERSION.md` keeps the same text in the repository, with Japanese, which is left out on GitHub's page. So both have a fixed form. `python3 tools/notes.py docs/notes/VERSION.md` checks the file. Run `sh tools/draft.sh v0.1.0` to check the draft.
 
 ```markdown
 ## English

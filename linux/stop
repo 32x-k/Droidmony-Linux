@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Ask the latest PC instance to power off inside its own namespace."""
+import os
+import sys
+import time
+
+sys.dont_write_bytecode=True
+from events import current
+
+try:
+    d=current(sys.argv[1] if len(sys.argv)==2 else None)
+    if d.is_symlink() or (d/'finished').exists() or time.time()-(d/'tasks.log').stat().st_mtime>12:
+        sys.exit('No running PC instance')
+    flag=d/'power-control'
+    if flag.is_symlink() or not flag.is_file() or flag.stat().st_size>64:
+        sys.exit('This session does not support guest power control')
+    profile=flag.read_text().strip()
+    if len(sys.argv)>2 or (len(sys.argv)==2 and sys.argv[1]!=profile):
+        sys.exit('The active PC does not match the requested profile')
+    fd=os.open(d/'poweroff',os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    os.close(fd)
+    print('Guest shutdown requested')
+except FileExistsError:
+    sys.exit('Guest shutdown already requested')
+except (ValueError, OSError) as error:
+    sys.exit('Guest shutdown unavailable: '+str(error))

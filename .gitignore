@@ -21,3 +21,32 @@ passphrase*
 *.key
 *.der
 *.tee/
+
+# Local SDK / Previewer experiments, excluded from the Linux source release.
+/linux/ark
+/linux/ark-ui
+/linux/ark_*
+/linux/test-ark-bridge
+/linux/rects*
+/linux/test-rects
+/linux/audit-render
+
+# Local test outputs and developer credentials
+__pycache__/
+*.pyc
+.gpu-run/
+*.log
+.env
+.env.*
+*.p12
+*.pfx
+*.hsp
+*.aab
+*.so
+*.so.*
+*.a
+*.bin
+/linux/png_*
+/linux/test-png
+/linux/ISA-AUDIT.md
+/linux/qemu-zlib.patch

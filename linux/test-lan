@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Verify a fresh network namespace without booting, DNS or external traffic."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+sys.dont_write_bytecode=True
+from lan import wrap,lease,record,prepare
+
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('--pasta',action='store_true',help='also check pasta availability, needs /dev/net/tun')
+a=p.parse_args()
+
+def check(mode):
+    script="""import json,os,socket,sys
+address,mode,parent=sys.argv[1:]
+if os.stat('/proc/self/ns/net').st_ino==int(parent):
+    sys.exit('Unexpected sharing of the network namespace')
+if os.path.exists('/dev/net/tun') or os.path.exists('/dev/dri'):
+    sys.exit('Unexpected hardware in the guest')
+names={name for index,name in socket.if_nameindex()}
+if names!=({'lo'} if mode=='local' else {'lo','eth0'}):
+    sys.exit('Unexpected interface list')
+s=socket.socket()
+s.bind((address,0))
+s.listen(1)
+t=socket.socket()
+t.settimeout(2)
+t.connect(s.getsockname())
+conn,peer=s.accept()
+t.sendall(b'LAN-test')
+if conn.recv(8)!=b'LAN-test':
+    sys.exit('Private TCP failed')
+with open('/proc/net/route') as f:
+    routes=[line.split() for line in f if line.strip()][1:]
+if any(row[1]=='00000000' for row in routes)!=(mode=='internet'):
+    sys.exit('Unexpected default route')
+print('Private LAN',mode,'OK')
+"""
+    cmd=['bwrap','--die-with-parent','--unshare-all','--unshare-user','--disable-userns',
+         '--new-session','--clearenv','--proc','/proc','--dev','/dev','--tmpfs','/tmp',
+         '--ro-bind','/usr','/usr','--symlink','usr/lib','/lib','--symlink','usr/lib','/lib64',
+         '--',sys.executable,'-I','-B','-c',script,lease(mode)[0],mode,str(os.stat('/proc/self/ns/net').st_ino)]
+    r=subprocess.run(wrap(cmd,mode),stdout=subprocess.PIPE,text=True,timeout=20)
+    if r.returncode or r.stdout.strip()!='Private LAN '+mode+' OK':
+        sys.exit('LAN isolation check failed, exit '+str(r.returncode))
+    print(r.stdout.strip(),flush=True)
+
+try:
+    prepare('local',str(os.stat('/proc/self/ns/net').st_ino),['bwrap'])
+except SystemExit as error:
+    if 'Refusing to use the launcher' not in str(error):
+        raise
+else:
+    sys.exit('Invalid host namespace accepted')
+if record('local')!='33685696 24 16908480 50462912 1\n':
+    sys.exit('Incorrect local lease')
+check('local')
+if a.pasta:
+    check('internet')

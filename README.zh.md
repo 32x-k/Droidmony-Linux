@@ -1,3 +1,37 @@
+# Droidmony Linux x86_64
+
+[构建与运行](linux/BUILD.zh.md) · [English](README.md) · [日本語](README.ja.md) · [致谢与依赖](THIRD_PARTY.md#linux-x86_64-port)
+
+这是 [Droidmony](https://github.com/NarYuki/Droidmony) 的非官方 Linux 移植项目，可在 x86_64 Linux 上运行适用于 MateBook Pro 的 HarmonyOS。QEMU 负责翻译 ARM64 指令，系统使用宿主机的 Linux 内核。
+
+目前尚未确定是否会长期维护。欢迎 fork，也欢迎按[贡献指南](CONTRIBUTING.zh.md)提交修改。
+
+## 运行情况
+
+我们使用 MateBook Pro 固件 7.0.0.105 SP10，在未连接互联网、未登录华为账号的情况下完成了初始设置，并从桌面打开了设置和应用列表。测试时使用宿主机 CPU 直接渲染，网络仅限虚拟局域网（`--pc native --local`）。关机后，我们使用同一份配置重新启动，成功进入桌面，也验证了息屏和唤醒功能。尚未验证长时间运行的稳定性。
+
+**已知的显示问题**
+
+测试时桌面背景一直是黑色的。部分界面可能显示异常，某些动画也可能无法播放。
+
+默认情况下，QEMU 也会翻译 ARM64 渲染代码。你可以用 `--pc native` 让宿主机 CPU 直接渲染。[AMD GPU 渲染](linux/BUILD.zh.md#amd-radv)（`--pc igpu`）是实验性功能，目前仅面向 Strix Halo，尚未在实际硬件上验证。
+
+开发环境为 CachyOS、AMD Ryzen AI Max+ 395 和约 124 GiB 内存。性能优化尚未完成，运行时可能会卡顿。
+
+## 如何试用
+
+请按照[构建与运行指南](linux/BUILD.zh.md)从源码构建。获取和使用固件的风险由你自行承担。请使用新的测试配置，不要在虚拟机中输入个人信息。
+
+## 致谢与许可
+
+感谢 [NarYuki/Droidmony](https://github.com/NarYuki/Droidmony) 提供运行时，感谢 [HansonHe-UW/Macmony](https://github.com/HansonHe-UW/Macmony) 提供渲染适配器。2027 年 1 月 1 日，本项目修改了运行时和显示驱动，以支持 x86_64 Linux。
+
+移植代码默认采用 [AGPL-3.0](LICENSE)。新编写的 Mesa 适配器中的原创部分也可选用 [MIT](THIRD_PARTY.md#linux-x86_64-port) 许可。QEMU 补丁等文件的许可条款见[许可说明](linux/LICENSE-AUDIT.md)。
+
+---
+
+以下内容原样转载自 [Droidmony 上游项目的 README](https://github.com/NarYuki/Droidmony/blob/69eb2390e1f826e44ee45b132f835c937bf48ecd/README.zh.md)。
+
 <p align="center">
   <img src="docs/header.svg" alt="Droidmony" width="880">
 </p>

@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Build one Mesa adapter. Linking the opt-in RADV target opens no devices.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=build/linux
+src=$out/refs/Macmony/upstream/Vulkan-Headers
+mac=$out/refs/Macmony
+ad=$mac/build/adapted
+base=$mac/upstream/Droidmony
+obj=$out/lvp
+layer=$out/native-cpu/system/usr/lib
+display=$out/native-display
+icd=libvulkan_lvp.so
+defs=()
+if [[ $# == 1 && $1 == --igpu ]]; then
+    obj=$out/radv
+    layer=$out/igpu/system/usr/lib
+    display=$out/igpu-display
+    icd=libvulkan_radeon.so
+    defs=(-DDM_RADV)
+elif [[ $# == 1 && $1 == --batch ]]; then
+    obj=$out/lvp-batch
+    layer=$out/native-batch/system/usr/lib
+    display=$out/batch-display
+    defs=(-DDM_BATCH)
+elif [[ $# != 0 ]]; then
+    echo 'usage: linux/lavapipe [--igpu|--batch]' >&2
+    exit 2
+fi
+gralloc=$display/vendor/lib64/passthrough/indirect/libdisplay_buffer_vdi_impl.z.so
+sdk=$(linux/sysroot)
+[[ -f $src/registry/vk.xml ]] || { echo 'Run linux/software first' >&2; exit 1; }
+mkdir -p "$obj" "$layer" "${gralloc%/*}"
+python3 -B linux/lvp.py "$src/registry/vk.xml" "$obj" "$@"
+linux/test-lvp-abi "$obj" "$src/include" "$sdk"
+common=(-std=gnu11 -I"$obj" -fPIC -fvisibility=hidden -O2 -Wall -Wextra -Werror "${defs[@]}")
+clang --target=aarch64-linux-musl --sysroot="$sdk" \
+    "${common[@]}" -fno-stack-protector -DDM_LVP_GUEST -c linux/lvp.c -o "$obj/guest.o"
+ld.lld -shared --no-undefined -Bsymbolic -soname libhr-lavapipe.so -z max-page-size=16384 \
+    "$obj/guest.o" "$out/stock/root/system/lib64/libc.so" -o "$layer/libhr-lavapipe.so.new"
+clang "${common[@]}" -shared -Wl,--no-undefined linux/lvp.c -l:"$icd" -o "$obj/mesa-adapter.so.new"
+if [[ ${1:-} == --batch ]]; then
+    clang "${common[@]}" -DTEST_GUEST -Wno-unused-function -c linux/batch_probe.c -o "$obj/batch-probe.o"
+    clang "${common[@]}" linux/batch_probe.c "$obj/batch-probe.o" -l:"$icd" -o "$obj/batch-probe"
+    "$obj/batch-probe"
+    echo 'OK  grouped recording, pointer lifetime, ordering, reset, collisions, rollover and invalid packets'
+fi
+drm=()
+if [[ ${1:-} == --igpu ]]; then
+    read -ra drm <<< "$(pkg-config --cflags --libs libdrm_amdgpu)"
+    clang -I"$src/include" "${common[@]}" linux/caps_test.c -o "$obj/caps-test"
+    "$obj/caps-test"
+fi
+clang -I"$src/include" "${common[@]}" linux/row_probe.c -l:"$icd" "${drm[@]}" -o "$obj/row-probe.new"
+
+# Macmony's gralloc is built for the ARM64 Mesa package. Give the native
+# software driver its own allocator, including the second plane's offset.
+# Keep both the adapted sources and the ARM64 allocator untouched.
+python3 -B - "$ad/gralloc.cc" "$obj/gralloc-native.cc" <<'PY'
+from pathlib import Path
+import sys
+source=Path(sys.argv[1]).read_text()
+old='y=st*(u32)((h.height+1)&~1)'
+if source.count(old)!=1 or source.count('#include "rows.hpp"')!=1:
+    sys.exit('Unexpected upstream gralloc layout')
+Path(sys.argv[2]).write_text(source.replace(old,'y=(u32)hr_second(st,(u32)h.height)'))
+PY
+clang++ --target=aarch64-linux-musl --sysroot="$sdk" \
+    "${defs[@]}" -Ilinux -I"$ad" -I"$mac/bridge" -I"$base/drivers" -I"$base/protocol" \
+    -O2 -fPIC -march=armv8.2-a -mno-outline-atomics -fno-stack-protector -DSYSTEM_NEW -DHR_GUEST \
+    -std=c++20 -nostdinc++ -fno-threadsafe-statics -fno-exceptions -fno-rtti -fno-sized-deallocation \
+    -fvisibility=hidden -Wno-deprecated-volatile -c "$obj/gralloc-native.cc" -o "$obj/gralloc-native.o"
+libs=$out/stock/root/system/lib64
+ld.lld -z max-page-size=16384 --eh-frame-hdr -shared --no-undefined -Bsymbolic -soname "${gralloc##*/}" \
+    "$obj/gralloc-native.o" "$libs/chipset-pub-sdk/libhilog.so" "$libs/libc++.so" "$libs/libc.so" -o "$gralloc.new"
+outputs=("$layer/libhr-lavapipe.so" "$obj/mesa-adapter.so" "$obj/row-probe" "$gralloc")
+if [[ ${1:-} == --igpu ]]; then
+    clang++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -DDM_RADV linux/scanout.cc "${drm[@]}" -o "$obj/scanout.new"
+    python3 -B linux/radv.py "$ad/icd.cc" "$obj/icd.cc"
+    clang++ --target=aarch64-linux-musl --sysroot="$sdk" \
+        -Ilinux -I"$src/include" -I"$ad" -I"$mac/bridge" -I"$base/drivers" -I"$base/drivers/vulkan" -I"$base/protocol" \
+        -O2 -fPIC -march=armv8.2-a -mno-outline-atomics -fno-stack-protector -DSYSTEM_NEW -DHR_GUEST -DDM_RADV \
+        -std=c++20 -nostdinc++ -fno-threadsafe-statics -fno-exceptions -fno-rtti -fno-sized-deallocation \
+        -fvisibility=hidden -Wno-deprecated-volatile -c "$obj/icd.cc" -o "$obj/icd.o"
+    vk=$out/igpu-display/vendor/lib64/passthrough/vulkan.msh.so
+    ld.lld -z max-page-size=16384 --eh-frame-hdr -shared --no-undefined -Bsymbolic -soname vulkan.msh.so \
+        "$obj/icd.o" "$libs/chipset-pub-sdk/libhilog.so" "$libs/libc++.so" "$libs/libc.so" -o "$vk.new"
+    outputs+=("$obj/scanout" "$vk")
+fi
+for f in "${outputs[@]}"; do
+    if cmp -s "$f.new" "$f"; then rm -f -- "$f.new"; else mv "$f.new" "$f"; fi
+done

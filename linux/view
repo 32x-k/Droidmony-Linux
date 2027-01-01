@@ -1,0 +1,440 @@
+#!/usr/bin/env python3
+"""Display the last real guest frame. No access to host input devices."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode=True
+from events import current, touch, key, mouse_move, mouse_button, mouse_wheel
+from status import Live, read
+from overlay import Overlay
+from ui_language import add_option, select, ui
+from PySide6.QtCore import Qt, QRect, QTimer, QFileSystemWatcher
+from PySide6.QtGui import QImage, QPainter, QColor
+from PySide6.QtWidgets import QApplication, QComboBox, QPushButton, QWidget
+
+
+class Panel(QWidget):
+    buttons={Qt.LeftButton:0,Qt.RightButton:1,Qt.MiddleButton:2,
+             Qt.BackButton:3,Qt.ForwardButton:4}
+
+    def __init__(self,mouse=False,pc=None,profile=None,seconds=900,local=False,offline=False):
+        super().__init__()
+        self.session=None
+        self.image=QImage()
+        self.stamp=None
+        self.drag=False
+        self.held=set()
+        self.pressed=set()
+        self.mouse=mouse
+        self.pointer=None
+        self.setMouseTracking(mouse)
+        self.interactive=False
+        self.label=ui('Waiting for startup', '起動を待っています', '等待启动')
+        self.setWindowTitle('Droidmony  /  HarmonyOS')
+        self.setFocusPolicy(Qt.StrongFocus)
+        # paintEvent covers the viewport and any margins on each repaint.
+        self.setAttribute(Qt.WA_OpaquePaintEvent)
+        self.resize(1024,640)
+        self.setMinimumSize(320,200)
+        self.live=Live()
+        self.pixels=None
+        self.watcher=QFileSystemWatcher(self)
+        self.watcher.fileChanged.connect(self.refresh)
+        self.watched=None
+        self.overlay=Overlay(self)
+        self.pc=pc
+        self.profile=profile
+        self.seconds=seconds
+        self.network=QComboBox(self)
+        self.network.addItem(ui('Internet access','インターネット接続', '连接互联网'),'internet')
+        self.network.addItem(ui('Isolated LAN','仮想 LAN のみ', '仅限虚拟局域网'),'local')
+        self.network.addItem(ui('No network','ネットワークなし', '无网络'),'none')
+        self.network.setCurrentIndex(1 if local else 2 if offline else 0)
+        self.network.setFixedWidth(198)
+        self.network.hide()
+        self.boot=None
+        self.start_label=ui('Start {}', '{} を起動', '启动 {}').format(profile or 'PC')
+        self.start_button=QPushButton(self.start_label,self)
+        self.start_button.setStyleSheet('QPushButton {background:#d0bcff;color:#24143e;'
+                                        'font-size:14px;font-weight:600;border-radius:20px;}'
+                                        'QPushButton:hover {background:#e6d9ff;}'
+                                        'QPushButton:disabled {background:#91899f;}')
+        self.start_button.setFocusPolicy(Qt.NoFocus)
+        self.start_button.setCursor(Qt.PointingHandCursor)
+        self.start_button.setFixedSize(198,40)
+        self.start_button.clicked.connect(self.start_pc)
+        self.start_button.hide()
+        self.wake_button=QPushButton(ui('Wake display', '画面を点灯', '点亮屏幕'),self)
+        self.wake_button.setFixedSize(164,40)
+        self.wake_button.setStyleSheet(self.start_button.styleSheet())
+        self.sleep_button=QPushButton(ui('Sleep', '消灯', '息屏'),self.overlay)
+        self.sleep_button.setGeometry(175,7,52,28)
+        self.sleep_button.setStyleSheet('QPushButton {background:#393443;color:#eee6ff;'
+                                        'border:0;border-radius:12px;font-size:13px;}'
+                                        'QPushButton:hover {background:#594e70;}')
+        for button in (self.sleep_button,self.wake_button):
+            button.setFocusPolicy(Qt.NoFocus)
+            button.setCursor(Qt.PointingHandCursor)
+            button.setToolTip(ui('Press the guest power button (F12)', 'ゲストの電源キーを短く押します（F12）', '短按虚拟机电源键（F12）'))
+            button.hide()
+        self.power_after=0
+        self.sleep_button.clicked.connect(lambda: self.tap_power(False))
+        self.wake_button.clicked.connect(lambda: self.tap_power(True))
+        self.next_tick=self.next_meter=0
+        self.timer=QTimer(self)
+        self.timer.setTimerType(Qt.PreciseTimer)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(16)
+        self.refresh()
+
+    def update_power(self):
+        s=self.overlay.s
+        self.wake_button.setVisible(self.interactive and s.asleep)
+        self.sleep_button.setVisible(self.interactive and not s.asleep and
+                                     s.phase=='READY' and self.overlay.large)
+
+    def tap_power(self,asleep):
+        # The guest key toggles power. Never repeat a click on the old state.
+        now=time.monotonic()
+        if (not self.interactive or self.overlay.s.asleep!=asleep or
+                116 in self.held or now<self.power_after):
+            return
+        self.power_after=now+1
+        self.press(116)
+        self.release(116)
+
+    def update_start(self):
+        if not self.pc:
+            return
+        # Opening the viewer never starts a guest. A desktop user explicitly
+        # chooses to start the local PC after the previous instance ended.
+        idle=self.overlay.s.phase in ('WAIT','OFF','STALE')
+        self.start_button.setVisible(idle)
+        self.network.setVisible(idle)
+        if self.boot is not None:
+            code=self.boot.poll()
+            if code is None:
+                return
+            self.boot=None
+            self.network.setEnabled(True)
+            self.start_button.setEnabled(True)
+            if self.pc=='igpu' and code not in (0,124,130):
+                self.start_button.setText(ui('GPU failed · See log', 'GPU 起動失敗 · ログを確認', 'GPU 启动失败 · 查看日志'))
+                return
+            self.start_button.setText(self.start_label if code in (0,124,130) else ui('Retry · Exit {}', '再試行 · 終了コード {}', '重试 · 退出码 {}').format(code))
+
+    def start_pc(self):
+        if (not self.pc or self.boot is not None or
+                self.overlay.s.phase not in ('WAIT','OFF','STALE')):
+            return
+        repo=Path(__file__).resolve().parents[1]
+        try:
+            args=[repo/'linux/boot',self.profile or 'pc',str(self.seconds),self.pc]
+            args.append(self.network.currentData())
+            with tempfile.NamedTemporaryFile(dir=repo/'build/linux',prefix='pc-',suffix='.log',
+                                             delete=False) as log:
+                self.boot=subprocess.Popen(args,cwd=repo,
+                    stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,
+                    env=dict(os.environ,DM_PRIVATE='0'),start_new_session=True)
+                self.start_button.setToolTip(ui('Startup log: ', '起動ログ  ', '启动日志：')+log.name)
+            self.start_button.setText(ui('Starting…', '起動しています…', '正在启动…'))
+            self.network.setEnabled(False)
+            self.start_button.setEnabled(False)
+        except OSError as error:
+            self.start_button.setToolTip(str(error))
+            self.start_button.setText(ui('Could not start', '起動できませんでした', '启动失败'))
+
+    def close_live(self):
+        if self.watcher.files():
+            self.watcher.removePaths(self.watcher.files())
+        self.watched=None
+        self.live.close()
+        self.image=QImage()
+        self.pixels=None
+
+    def refresh(self):
+        try:
+            now=time.monotonic()
+            tick=now>=self.next_tick
+            if tick:
+                self.next_tick=now+.1
+                self.update_start()
+                d=current(self.profile)
+                if d.is_symlink():
+                    raise ValueError('invalid session')
+                if d!=self.session:
+                    self.release_all()
+                    self.close_live()
+                    self.overlay.reset()
+                    self.interactive=False
+                    self.session=d
+                    self.stamp=None
+                    self.next_meter=0
+                    self.label=ui('Waiting for the first frame', '最初のフレームを待っています', '等待首帧')
+                    self.update()
+            d=self.session
+            if d is None:
+                return
+            if self.overlay.s.phase!='OFF' and (self.live.fd is not None or tick):
+                try:
+                    pixels=self.live.frame(d)
+                    if self.watched!=self.live.fd:
+                        # Watch the regular file already checked by Live, not
+                        # a guest path which can be replaced after open().
+                        self.watched=self.live.fd
+                        self.watcher.addPath(f'/proc/self/fd/{self.watched}')
+                except FileNotFoundError:
+                    pixels=self.snapshot(d)
+                if pixels is not None:
+                    # Keep the checked pread result alive for QImage. Never
+                    # map guest-controlled storage into the Qt process.
+                    self.image=QImage(pixels,1280,800,3840,QImage.Format_RGB888)
+                    self.pixels=pixels
+                    self.update()
+            if not tick:
+                return
+            s=self.overlay.s
+            if now>=self.next_meter or (s.phase!='OFF' and (d/'finished').exists()):
+                previous=(s.phase,s.asleep)
+                s.update(d,not self.image.isNull(),self.live.visible,now)
+                if (s.phase,s.asleep)!=previous:
+                    if s.phase=='OFF':
+                        self.close_live()
+                    self.update()
+                self.next_meter=now+.5
+            s.rate.ask(self.live.pulse,int(now*1e6))
+            self.overlay.refresh()
+            self.update_start()
+            active=s.phase not in ('OFF','STALE','STOPPING')
+            can_send=active and (self.live.visible or s.asleep) and (d/'input').is_dir() and not (d/'poweroff').exists()
+            if not can_send and self.interactive:
+                self.release_all()
+            self.interactive=can_send
+            self.update_power()
+            mode=(ui('Mouse', 'マウス', '鼠标') if self.mouse else ui('Touch', 'タッチ', '触控'))+ui('   ·   F8 to switch', '   ·   F8 で切り替え', '   ·   F8 切换') if can_send else s.label
+            title='Droidmony  /  HarmonyOS'+('  ['+self.profile+']' if self.profile else '')
+            self.setWindowTitle(title+'   ·   '+mode+ui('   ·   F9 Status', '   ·   F9 ステータス', '   ·   F9 状态面板'))
+            if self.image.isNull() and self.label!=s.label:
+                self.label=s.label
+                self.update()
+        except (OSError,ValueError):
+            if self.live.fd is None and self.watched is not None:
+                # A truncated header closed the fd. A later open may reuse
+                # its number for a different inode.
+                self.close_live()
+                self.update()
+            self.interactive=False
+            self.update_power()
+            self.unsetCursor()
+
+    def snapshot(self,d):
+        # Compatibility for earlier sessions that have only a PPM.
+        pic=d/'frame.ppm'
+        if not pic.is_file():
+            return None
+        stamp=pic.stat().st_mtime_ns
+        if self.stamp==stamp:
+            return None
+        data=read(pic,3072017)
+        header=b'P6\n1280 800\n255\n'
+        if len(data)!=3072016 or not data.startswith(header):
+            raise ValueError('invalid frame header')
+        self.stamp=stamp
+        self.live.visible=data.count(0)!=3072000
+        return data[len(header):]
+
+    def resizeEvent(self,ev):
+        super().resizeEvent(ev)
+        if hasattr(self,'overlay'):
+            self.overlay.constrain()
+        if hasattr(self,'start_button'):
+            self.wake_button.move((self.width()-self.wake_button.width())//2,max(152,self.height()//2+16))
+            self.network.move((self.width()-self.network.width())//2,self.height()-76-self.network.height())
+            self.start_button.move((self.width()-self.start_button.width())//2,self.height()-68)
+
+    def viewport(self):
+        scale=min(self.width()/1280,self.height()/800)
+        w,h=round(1280*scale),round(800*scale)
+        return QRect((self.width()-w)//2,(self.height()-h)//2,w,h)
+
+    def paintEvent(self,ev):
+        painter=QPainter(self)
+        if self.image.isNull() or self.overlay.s.asleep or self.viewport()!=self.rect():
+            painter.fillRect(self.rect(),QColor('#0b1118'))
+        if self.overlay.s.asleep:
+            painter.setPen(QColor('#c3d9f3'))
+            text=ui('Display off · Press F12 to wake', '消灯中   ·   F12 でも点灯できます', '屏幕已关闭 · 按 F12 点亮') if self.interactive else self.overlay.s.label
+            hint=QRect(0,self.height()//2-14,self.width(),28)
+            if self.overlay.isHidden() or not self.overlay.geometry().intersects(hint):
+                painter.drawText(hint,Qt.AlignCenter,text)
+        elif self.image.isNull():
+            painter.setPen(QColor('#c3d9f3'))
+            painter.drawText(self.rect(),Qt.AlignCenter,self.label)
+        else:
+            painter.setRenderHint(QPainter.SmoothPixmapTransform)
+            painter.drawImage(self.viewport(),self.image)
+            if self.pc and self.overlay.s.phase in ('OFF','STALE'):
+                painter.fillRect(self.viewport(),QColor(11,17,24,100))
+        painter.end()
+
+    def send(self,fn,*args):
+        if not self.interactive:
+            return False
+        if self.overlay.s.asleep and not (fn==key and args[0]==116):
+            # Do not click an invisible target. Still release held buttons.
+            release=((fn==key or fn==mouse_button) and not args[-1]) or (fn==touch and args[0]=='up')
+            if not release:
+                return False
+        try:
+            fn(self.session,*args)
+            return True
+        except (ValueError,OSError):
+            self.setWindowTitle('Droidmony  /  '+ui('Guest input is unresponsive', '入力先が応答しません', '虚拟机未响应输入'))
+            return False
+
+    def point(self,ev,clip=False):
+        bounds=self.viewport()
+        pos=ev.position().toPoint()
+        if not clip and not bounds.contains(pos):
+            return None
+        x=round((pos.x()-bounds.left())*1279/(bounds.width()-1))
+        y=round((pos.y()-bounds.top())*799/(bounds.height()-1))
+        return min(1279,max(0,x)),min(799,max(0,y))
+
+    def finger(self,ev,action):
+        pos=self.point(ev,action=='move')
+        return pos is not None and self.send(touch,action,*pos)
+
+    def move_pointer(self,ev):
+        pos=self.point(ev,clip=bool(self.pressed))
+        if pos is not None and self.send(mouse_move,self.pointer,*pos):
+            self.pointer=pos
+            self.setCursor(Qt.BlankCursor)
+            return True
+        self.pointer=None
+        self.unsetCursor()
+        return False
+
+    def leaveEvent(self,ev):
+        self.unsetCursor()
+        super().leaveEvent(ev)
+
+    def wheelEvent(self,ev):
+        if self.mouse and self.move_pointer(ev):
+            delta=ev.angleDelta()
+            if delta.isNull():
+                delta=ev.pixelDelta()
+            self.send(mouse_wheel,delta.x(),delta.y())
+            ev.accept()
+        else:
+            ev.ignore()
+
+    def mousePressEvent(self,ev):
+        if self.mouse:
+            button=self.buttons.get(ev.button())
+            if button is not None and self.move_pointer(ev) and self.send(mouse_button,button,True):
+                self.pressed.add(button)
+        elif ev.button()==Qt.LeftButton and not self.drag:
+            self.drag=self.finger(ev,'down')
+        elif ev.button()==Qt.RightButton and self.point(ev) is not None:
+            self.press(158)
+
+    def mouseMoveEvent(self,ev):
+        if self.mouse:
+            self.move_pointer(ev)
+        elif self.drag:
+            self.finger(ev,'move')
+
+    def mouseReleaseEvent(self,ev):
+        if self.mouse:
+            button=self.buttons.get(ev.button())
+            if button in self.pressed:
+                self.move_pointer(ev)
+                self.send(mouse_button,button,False)
+                self.pressed.remove(button)
+        elif ev.button()==Qt.LeftButton and self.drag:
+            self.send(touch,'up')
+            self.drag=False
+        elif ev.button()==Qt.RightButton:
+            self.release(158)
+
+    def press(self,code):
+        if code not in self.held and self.send(key,code,True):
+            self.held.add(code)
+
+    def release(self,code):
+        if code in self.held:
+            self.send(key,code,False)
+            self.held.remove(code)
+
+    def keyPressEvent(self,ev):
+        if ev.isAutoRepeat():
+            return
+        if ev.key()==Qt.Key_F9:
+            self.overlay.setVisible(self.overlay.isHidden())
+        elif ev.key()==Qt.Key_F8:
+            self.release_all()
+            self.mouse=not self.mouse
+            self.setMouseTracking(self.mouse)
+            self.next_tick=0
+            self.refresh()
+        else:
+            self.press(116 if ev.key()==Qt.Key_F12 else ev.nativeScanCode()-8)
+
+    def keyReleaseEvent(self,ev):
+        if not ev.isAutoRepeat() and ev.key() not in (Qt.Key_F8,Qt.Key_F9):
+            self.release(116 if ev.key()==Qt.Key_F12 else ev.nativeScanCode()-8)
+
+    def release_all(self):
+        self.unsetCursor()
+        self.pointer=None
+        for button in self.pressed:
+            self.send(mouse_button,button,False)
+        self.pressed.clear()
+        if self.drag:
+            self.send(touch,'up')
+            self.drag=False
+        for code in list(self.held):
+            self.release(code)
+
+    def focusOutEvent(self,ev):
+        self.release_all()
+        super().focusOutEvent(ev)
+
+    def closeEvent(self,ev):
+        self.release_all()
+        self.timer.stop()
+        self.close_live()
+        super().closeEvent(ev)
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mouse',action='store_true')
+    parser.add_argument('--no-status',action='store_true')
+    parser.add_argument('--pc',choices=('arm64','native','igpu'),help='show a start button for this PC (default profile: pc)')
+    parser.add_argument('--profile',help='follow only this profile, even if another guest is launched')
+    parser.add_argument('--seconds',type=int,default=900,help='time limit for the start button, default 900 seconds')
+    network=parser.add_mutually_exclusive_group()
+    network.add_argument('--offline',action='store_true',help='start without network access (default: Internet)')
+    network.add_argument('--local',action='store_true',help='start with an isolated Ethernet interface, no Internet')
+    add_option(parser)
+    options=parser.parse_args()
+    select(options.lang)
+    if options.profile is not None and not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}',options.profile):
+        parser.error('invalid profile')
+    if options.seconds<=0 or ((options.local or options.offline or options.seconds!=900) and not options.pc):
+        parser.error('use --pc to select a renderer and a positive time limit')
+    app=QApplication(sys.argv)
+    w=Panel(mouse=options.mouse,pc=options.pc,profile=options.profile,
+            seconds=options.seconds,local=options.local,offline=options.offline)
+    if options.no_status:
+        w.overlay.hide()
+    w.show()
+    sys.exit(app.exec())

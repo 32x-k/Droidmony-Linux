@@ -2,9 +2,21 @@
 
 [English](CONTRIBUTING.md) · [简体中文](CONTRIBUTING.zh.md)
 
-どこでも、日本語、英語、中国語のどれでも書けます。
+日本語、英語、中国語のどれでも投稿できます。
 
-| 内容 | 送り先 |
+## Linux 向けの変更
+
+Linux での不具合や変更提案は、このリポジトリにお寄せください。脆弱性の報告方法は [SECURITY.md](SECURITY.md) にあります。
+
+- Linux 専用の処理は `linux/` に置き、変更するファイルの書き方に合わせてください。ビューアーとモニターの表示文には `ui("English", "日本語", "简体中文")` を使います。
+- [ビルド手順](linux/README.md)に沿って、変更に関係するテストを手元で実行してください。例えばビューアーを変更したら `linux/test-view` と `linux/test-language` を実行します。
+- プルリクエストには変更の目的、試した環境、テスト結果と未確認の点を書いてください。ファームウェア、鍵、プロファイル、個人情報を含むログは添付しないでください。
+- 依存関係を追加する場合は [THIRD_PARTY.md](THIRD_PARTY.md) に出典とライセンスを記載してください。[ファイルごとのライセンス](linux/LICENSE-AUDIT.md)も確認してください。
+
+<details>
+<summary>本家の Android アプリに参加する場合</summary>
+
+| 内容 | 報告・提案先 |
 |---|---|
 | 不具合 | [issue「不具合」](https://github.com/NarYuki/Droidmony/issues/new?template=1-bug.yml)。ログを付けてください |
 | 要望 | [issue「要望」](https://github.com/NarYuki/Droidmony/issues/new?template=2-request.yml) |
@@ -39,3 +51,5 @@
 - HUAWEIの実機から取り出した鍵や証明書、またはそれを偽造したもの。
 
 送ってもらった変更は、ほかの部分と同じく [AGPL-3.0](LICENSE) で公開します。[行動規範](CODE_OF_CONDUCT.md)も読んでください。
+
+</details>

@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Exercise the Linux port with emulated ARM64 code and exact exit statuses."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import stat
+import struct
+import subprocess
+import tempfile
+import sys
+sys.dont_write_bytecode=True
+from events import touch, key, mouse_button, mouse_move, mouse_wheel, sessions
+from maintenance import KEY, collect
+from pc import stage
+from status import Live
+
+repo = Path(__file__).resolve().parents[1]
+build = repo/'build/linux'
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('--stock', type=Path, help='also test the shell in an extracted firmware root')
+p.add_argument('--loader', type=Path, help='test the adapted loader as well as the stock loader')
+p.add_argument('--software', action='store_true', help='exercise the software ICD via the OHOS Vulkan loader')
+p.add_argument('--native-cpu', action='store_true')
+p.add_argument('--batch', action='store_true')
+p.add_argument('--audio', action='store_true', help='test the ARM64 VDI driver and stock loader too')
+p.add_argument('--board', action='store_true', help='check the upstream virtual TEE client in an isolated process')
+p.add_argument('--network', action='store_true', help='exercise isolated ARM64 Ethernet and local TCP only')
+a = p.parse_args()
+if (a.batch and not a.native_cpu) or (a.native_cpu and not a.loader):
+    p.error('native and batch tests require --native-cpu and --loader')
+if (a.loader or a.native_cpu or a.software or a.audio or a.board or a.network) and not a.stock:
+    p.error('--stock is required for the selected tests')
+
+prefix=b'Runtime log: '
+owned=set()
+
+def remember(log):
+    if not log.startswith(prefix):
+        return
+    d=Path(log[len(prefix):].splitlines()[0].decode()).parent
+    if d.parent!=sessions or not KEY.fullmatch(d.name):
+        raise SystemExit('unexpected probe session path')
+    owned.add(d.name)
+
+def check(label, *args, rc=0, output=(), timeout=10):
+    command = [repo/'linux/run', '--timeout', str(timeout), *args]
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            timeout=timeout+10)
+    if result.returncode != rc or not all(s in result.stdout for s in output):
+        raise SystemExit(f'{label}: wanted rc {rc}, got {result.returncode}\n'
+                         +result.stdout.decode(errors='replace')+'\n'
+                         +result.stderr.decode(errors='replace'))
+    remember(result.stderr)
+    print(f'OK  {label} (rc {rc})', flush=True)
+    return result
+
+with tempfile.TemporaryDirectory(dir=build, prefix='test-') as tmp:
+    subprocess.run([build/'playback-test'],check=True,timeout=10)
+    root = Path(tmp)
+    subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-O2','-DDM_RGB_ONLY',
+                    repo/'linux/caps_test.c','-o',root/'rgb-test'],check=True,timeout=30)
+    subprocess.run([root/'rgb-test'],check=True,timeout=10)
+    (root/'bin').mkdir()
+    (root/'etc').mkdir()
+    for name in ['probe','next','thread_probe','binder_probe','binder_fork','binder_fds','display_probe','input_probe','audio_probe']:
+        shutil.copy2(build/'guest'/name,root/'bin'/name)
+    fixture = root/'etc/dm-probe'
+    fixture.write_bytes(b'bad!')
+    check('reject invalid file',root,'/bin/probe',rc=13)
+    fixture.write_bytes(b'dmo!')
+    check('uid, paths, fork, exec, wait',root,'/bin/probe',output=[b'paths uid fork exec wait OK'])
+    check('thread exit',root,'/bin/thread_probe',output=[b'clone thread and exit OK'])
+    check('Binder transaction',root,'/bin/binder_probe',output=[b'Binder request and reply OK'])
+    check('isolated Binder after fork',root,'/bin/binder_fork',output=[b'Binder request and reply OK'])
+    check('260 Binder file descriptors',root,'/bin/binder_fds',output=[b'descriptor order and contents OK'])
+    check('no display endpoint by default',root,'/bin/display_probe',rc=50)
+    display = check('guest display handshake','--display',root,'/bin/display_probe',
+                    output=[b'acknowledgement and vsync OK'])
+    line = display.stderr.splitlines()[0]
+    if not line.startswith(prefix):
+        raise SystemExit('no session log path')
+    file = Path(line[len(prefix):].decode()).parent/'frame.ppm'
+    pixels = [b'\xff\0\0', b'\0\xff\0', b'\0\0\xff', b'\xff\xff\xff']
+    expected = b'P6\n1280 800\n255\n'+(pixels[0]*640+pixels[1]*640)*400+(pixels[2]*640+pixels[3]*640)*400
+    if file.is_symlink() or not file.is_file() or file.stat().st_size!=len(expected) or file.read_bytes()!=expected:
+        raise SystemExit('display pixel comparison failed')
+    print('OK  all 1,024,000 RGB pixels')
+    live=Live()
+    try:
+        if (live.frame(file.parent)!=expected[16:] or not live.visible or live.lost
+                or live.pulse&0xfffff!=2 or live.frame(file.parent) is not None):
+            raise SystemExit('live display pixels or present counter did not match')
+    finally:
+        live.close()
+    print('OK  live frame, pulse count and duplicate suppression')
+    check('no playback or microphone by default','--display',root,'/bin/audio_probe',rc=85)
+    clients=[(False,[root,'/bin/audio_probe']),(True,[root,'/bin/audio_probe'])]
+    if a.audio:
+        clients.append((True,[a.stock,'/system/bin/dm-audio-probe']))
+    for sink,args in clients:
+        with subprocess.Popen([repo/'linux/run','--timeout','8','--audio',*args],
+                              stdout=subprocess.PIPE,stderr=subprocess.PIPE,stdin=subprocess.PIPE) as proc:
+            log=proc.stderr.readline()
+            remember(log)
+            if not log.startswith(prefix) or proc.stdout.readline()!=b'waiting for playback\n':
+                raise SystemExit(f'playback handshake failed: {proc.wait()} {log} {proc.stderr.read()}')
+            path=Path(log[len(prefix):].decode().strip()).parent/'audio.pcm'
+            if not stat.S_ISFIFO(path.lstat().st_mode):
+                raise SystemExit('missing playback pipe')
+            fd=os.open(path,os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW) if sink else -1
+            try:
+                proc.stdin.write(b'!')
+                proc.stdin.close()
+                if proc.wait(timeout=12)!=0:
+                    raise SystemExit(f'playback test failed: {proc.returncode} {proc.stderr.read()}')
+                if sink:
+                    expected=b''.join(struct.pack('<hh',i,-1-i) for i in range(960))
+                    if os.read(fd,8192)!=expected:
+                        raise SystemExit('PCM frame comparison failed')
+            finally:
+                if fd>=0: os.close(fd)
+        print('OK  '+('HarmonyOS VDI playback, ' if args[0]==a.stock else 'playback, bad stride and microphone rejection, ')+
+              ('960 exact stereo frames' if sink else 'clock without a reader'))
+    with subprocess.Popen([repo/'linux/run','--timeout','8','--input',root,'/bin/input_probe'],
+                          stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
+        log=proc.stderr.readline()
+        remember(log)
+        if not log.startswith(prefix) or proc.stdout.readline()!=b'waiting for input\n':
+            raise SystemExit(f'input handshake failed: {proc.wait()} {log} {proc.stderr.read()}')
+        session=Path(log[len(prefix):].decode().strip()).parent
+        touch(session,'down',1279,799)
+        touch(session,'up')
+        key(session,15,True)
+        key(session,15,False)
+        mouse_move(session,None,250,172)
+        mouse_move(session,(250,172),1279,0)
+        mouse_button(session,0,True)
+        mouse_button(session,0,False)
+        mouse_wheel(session,60,-240)
+        if proc.wait(timeout=12)!=0:
+            raise SystemExit(f'input test failed: {proc.returncode} {proc.stderr.read()}')
+        print('OK  touch boundary and release, keyboard, mouse motion, button and wheel')
+    # An interrupted launcher must never leave the view reporting "running".
+    with subprocess.Popen([repo/'linux/run','--timeout','8','--input',root,'/bin/input_probe'],
+                          stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
+        log=proc.stderr.readline()
+        remember(log)
+        if not log.startswith(prefix) or proc.stdout.readline()!=b'waiting for input\n':
+            raise SystemExit('interruption fixture failed to start')
+        marker=Path(log[len(prefix):].decode().strip()).parent/'finished'
+        proc.terminate()
+        if proc.wait(timeout=12)!=143 or marker.read_text().strip()!='143':
+            raise SystemExit('missing interrupted launcher status')
+        print('OK  interrupted launcher reports exit 143')
+    check('reject Internet for a native graphics probe','--native-cpu','--network','internet',
+          root,'/system/bin/dm-vk-probe',rc=2)
+    check('reject batch without native rendering','--batch',root,'/bin/probe',rc=2)
+    check('reject native CPU for arbitrary programs','--native-cpu',root,'/bin/probe',rc=2)
+    check('reject hardware for arbitrary programs','--igpu',root,'/bin/probe',rc=2)
+    check('reject hardware on other firmware trees','--igpu',root,'/system/bin/dm-vk-probe',
+          rc=2)
+    check('reject Internet for iGPU without a named PC','--igpu','--network','internet',
+          root,'/system/bin/init',rc=2)
+    check('reject mixed iGPU and CPU options','--igpu','--native-cpu',root,
+          '/system/bin/dm-vk-probe',rc=2)
+    check('deny Internet access for probes','--network','internet',root,'/bin/probe',rc=2)
+    if a.stock:
+        panel=Path('sys_prod/etc/window/resources/display_manager_config.xml')
+        if (a.stock/panel).is_file():
+            original=(a.stock/panel).read_bytes()
+            stage(a.stock, root/'stage', repo, software=True)
+            if (b'<dpi>160</dpi>' not in (root/'stage'/panel).read_bytes()
+                    or (a.stock/panel).read_bytes()!=original):
+                raise SystemExit('bad PC panel or source tree changed')
+            print('OK  isolated PC panel density')
+        check('refuse unbound chip profile','--chip',a.stock,'/system/bin/true',rc=2)
+        script = ('set -e; test "$(pwd)" = /; test "$(id -u)" = 0; '
+                  'test "$(uname -m)" = aarch64; '
+                  'test ! -e /dev/dri; test ! -e /dev/kfd; '
+                  'test ! -e /data/dm-shell-check; echo ok >/data/dm-shell-check; '
+                  'cat /data/dm-shell-check | tr a-z A-Z')
+        check('original loader and shell',a.stock,'/system/bin/sh','-c',script,output=[b'OK\n'])
+        check('empty loader layer rejected','--loader',root,a.stock,'/system/bin/true',rc=2)
+        library = []
+        if a.loader:
+            library=['--loader',a.loader]
+            check('adapted loader and fresh overlay',*library,a.stock,'/system/bin/sh','-c',script,output=[b'OK\n'])
+        if a.board:
+            check('upstream software board reports TEE unavailable',*library,a.stock,
+                  '/system/bin/dm-board-probe',output=[b'virtual PC: no hardware TEE, TEEC_FAIL'])
+        if a.network:
+            local="""set -e
+test "$(cat /dev/msh/net)" = "33685696 24 16908480 50462912 1"
+test "$(cat /sys/class/net/eth0/address)" = "02:6d:73:68:00:01"
+ifconfig eth0 192.0.2.2 netmask 255.255.255.0 up
+ip link show dev eth0
+ip -4 address show dev eth0
+ip -4 route
+netcat -4 -ln -p 29471 -s 192.0.2.2 -w 4 >/tmp/dm-net-check </dev/null &
+server=$!
+sleep 1
+echo DM_LAN_OK | netcat -4 -n -w 3 -q 1 192.0.2.2 29471
+wait "$server"
+cat /tmp/dm-net-check"""
+            result=check('private Ethernet, netlink and TCP',*library,'--network','local',
+                         a.stock,'/system/bin/sh','-c',local,timeout=15,
+                         output=[b'state UP qlen 1000',b'inet 192.0.2.2/24',
+                                 b'default via 192.0.2.1 dev eth0',b'DM_LAN_OK\n'])
+            if b'ioctl(' in result.stderr:
+                raise SystemExit('unexpected Ethernet ioctl failure')
+            check('no persistent network layer',*library,a.stock,'/system/bin/sh','-c',
+                  'test ! -e /dev/msh/net && test ! -e /sys/class/net/eth0/address')
+        for option in (['--software'] if a.software else [])+(['--native-cpu'] if a.native_cpu else []):
+            result=check('guest Vulkan and CPU rasterization '+option,*library,option,a.stock,
+                  '/system/bin/dm-vk-probe','/system/lib64/libvulkan.so','system',
+                  timeout=45,output=[b'GPU llvmpipe', b'VK_OHOS_native_buffer=1',
+                                     b'VK_OHOS_external_memory=1',b'PASS 4096 RGBA8 pixels'])
+            native=b'Droidmony: native x86_64 CPU renderer initialized' in result.stderr
+            if native!=(option=='--native-cpu'):
+                raise SystemExit('unexpected CPU driver for '+option)
+        if a.batch:
+            result=check('grouped guest Vulkan and CPU rasterization',*library,'--native-cpu','--batch',a.stock,
+                         '/system/bin/dm-vk-probe','/system/lib64/libvulkan.so','system',
+                         timeout=45,output=[b'GPU llvmpipe',b'PASS 4096 RGBA8 pixels'])
+            folder=Path(result.stderr[len(prefix):].splitlines()[0].decode()).parent
+            if folder.parent!=sessions or folder.name not in owned:
+                raise SystemExit('missing grouped command test session')
+            if not any(int(calls)<int(commands) for _,calls,commands in
+                       (line.split() for line in (folder/'batch.log').read_text().splitlines())):
+                raise SystemExit('no grouped Vulkan commands')
+        if (a.stock/'data/dm-shell-check').exists():
+            raise SystemExit('shell write leaked into the firmware')
+if any((sessions/key/'arena').exists() for key in owned):
+    raise SystemExit('launcher retained guest memory')
+removed,_=collect(build,apply=True,only=owned)
+if any((sessions/key).exists() for key in owned):
+    raise SystemExit('probe session not reclaimed')
+print(f'All requested checks completed. Reclaimed {removed} probe sessions.')

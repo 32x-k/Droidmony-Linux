@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Test click scaling without a GUI session or a connection to a guest."""
+import gc
+import mmap
+import os
+import struct
+import tempfile
+from pathlib import Path
+import runpy
+import sys
+from unittest.mock import patch
+
+sys.dont_write_bytecode=True
+os.environ['QT_QPA_PLATFORM']='offscreen'
+os.environ['GSETTINGS_BACKEND']='memory'
+from PySide6.QtCore import Qt,QPointF,QEvent
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import QApplication
+from PySide6.QtTest import QTest
+import events
+
+def empty(profile=None):
+    raise FileNotFoundError()
+
+events.current=empty
+app=QApplication([])
+panel=runpy.run_path(str(Path(__file__).with_name('view')))['Panel']()
+panel.timer.stop()
+capture=[]
+
+def send(fn,*args):
+    capture.append(args)
+    return True
+
+def click(pt):
+    for kind,button in ((QEvent.MouseButtonPress,Qt.LeftButton),(QEvent.MouseButtonRelease,Qt.NoButton)):
+        ev=QMouseEvent(kind,pt,pt,Qt.LeftButton,button,Qt.NoModifier)
+        QApplication.sendEvent(panel,ev)
+
+panel.send=send
+panel.show()
+for width,height in [(1200,640),(480,640),(1024,640),(779,511),(320,200)]:
+    panel.resize(width,height)
+    app.processEvents()
+    box=panel.viewport()
+    for point,xy in [(box.topLeft(),(0,0)),(box.bottomRight(),(1279,799)),
+                     (box.topRight(),(1279,0)),(box.bottomLeft(),(0,799))]:
+        click(QPointF(point))
+        if capture[-2:]!=[('down',*xy),('up',)]:
+            raise SystemExit(f'wrong position at {point}: {capture[-2:]}')
+    count=len(capture)
+    for x,y in ((1,1),(width-2,height-2)):
+        if not box.contains(x,y):
+            click(QPointF(x,y))
+    if count!=len(capture):
+        raise SystemExit('click in margin was delivered to guest')
+print('OK  viewer scales four corners and rejects margins at five window sizes')
+panel.resize(944,590)
+app.processEvents()
+panel.next_tick=0
+bar=panel.overlay
+sent=len(capture)
+QTest.mouseClick(bar,Qt.LeftButton)
+if bar.large or bar.isHidden():
+    raise SystemExit('status did not collapse')
+QTest.mousePress(bar,Qt.LeftButton,pos=bar.rect().center())
+QTest.mouseMove(bar,bar.rect().bottomRight()+panel.rect().bottomRight())
+QTest.mouseRelease(bar,Qt.LeftButton,pos=bar.rect().center())
+if bar.large or bar.geometry().bottomRight()!=panel.rect().bottomRight():
+    raise SystemExit('moving the overlay did not clamp to the viewport')
+QTest.mouseClick(bar,Qt.LeftButton)
+if not bar.large or not panel.rect().contains(bar.geometry()):
+    raise SystemExit('expanded overlay outside viewport')
+panel.resize(320,200)
+app.processEvents()
+if not panel.rect().contains(bar.geometry()):
+    raise SystemExit('status hidden by resize')
+QTest.keyClick(panel,Qt.Key_F9)
+if not bar.isHidden():
+    raise SystemExit('F9 did not hide the overlay')
+QTest.keyClick(panel,Qt.Key_F9)
+QTest.keyClick(panel,Qt.Key_F8)
+if not panel.mouse or bar.isHidden() or sent!=len(capture):
+    raise SystemExit('status controls leaked to the guest or F8 did not switch')
+click(QPointF(panel.viewport().center()))
+if not capture[-3][-1] or capture[-1]!=(0,False):
+    raise SystemExit('mouse press or release missing')
+panel.close()
+print('OK  overlay collapse, drag, bounds, visibility and input isolation')
+control=type(panel)(pc='arm64')
+control.timer.stop()
+control.show()
+app.processEvents()
+with patch('subprocess.Popen') as start, patch('tempfile.NamedTemporaryFile') as log:
+    log.return_value.__enter__.return_value.name='test.log'
+    if not control.start_button.isVisible() or start.called:
+        raise SystemExit('stopped viewer should wait for a click')
+    QTest.mouseClick(control.start_button,Qt.LeftButton)
+    QTest.mouseClick(control.start_button,Qt.LeftButton)
+    if start.call_count!=1 or start.call_args.args[0][1:]!=['pc','900','arm64','internet']:
+        raise SystemExit('wrong or duplicate launch request')
+    control.overlay.s.phase='READY'
+    control.update_start()
+    if control.start_button.isVisible():
+        raise SystemExit('start button obscures a running guest')
+    control.overlay.s.asleep=True
+    control.interactive=True
+    with patch.dict(control.send.__globals__,{'touch':lambda *args:capture.append(args)}):
+        if control.finger(QMouseEvent(QEvent.MouseButtonPress,QPointF(200,150),QPointF(200,150),
+                                      Qt.LeftButton,Qt.LeftButton,Qt.NoModifier),'down'):
+            raise SystemExit('input delivered to an invisible guest target')
+    power=[]
+    with patch.dict(control.send.__globals__,{'key':lambda d,k,v:power.append((k,v))}):
+        control.overlay.s.asleep=False
+        control.overlay.refresh()
+        control.update_power()
+        if not control.sleep_button.isVisible() or control.wake_button.isVisible():
+            raise SystemExit('wrong active display controls')
+        QTest.mouseClick(control.sleep_button,Qt.LeftButton)
+        QTest.mouseClick(control.sleep_button,Qt.LeftButton)
+        control.overlay.hide()
+        control.overlay.s.asleep=True
+        control.update_power()
+        control.resize(320,200)
+        app.processEvents()
+        wake=control.wake_button
+        if not wake.isVisible() or control.childAt(wake.geometry().center())!=wake or not control.rect().contains(wake.geometry()):
+            raise SystemExit('wake button obscured')
+        control.overlay.show()
+        if control.overlay.geometry().intersects(wake.geometry()):
+            raise SystemExit('wake button overlaps default status at minimum size')
+        control.overlay.hide()
+        control.power_after=0
+        QTest.mouseClick(wake,Qt.LeftButton)
+        if power!=[(116,True),(116,False)]*2 or control.held:
+            raise SystemExit('incorrect power key sequence')
+        control.interactive=False
+        control.update_power()
+        if wake.isVisible():
+            raise SystemExit('wake available without input')
+control.close()
+print('OK  mouse power controls, hidden overlay and duplicate click guard')
+print('OK  start button, double click guard and display-off input guard')
+for renderer in ('arm64','native','igpu'):
+    for mode,options in [('internet',{}),('local',{'local':True}),('none',{'offline':True})]:
+        named=type(panel)(pc=renderer,profile='matepc',seconds=3600,**options)
+        named.timer.stop()
+        with patch('subprocess.Popen') as start, patch('tempfile.NamedTemporaryFile') as log:
+            log.return_value.__enter__.return_value.name='test.log'
+            named.start_pc()
+            if start.call_args.args[0][1:]!=['matepc','3600',renderer,mode]:
+                raise SystemExit('profile or network choice not preserved')
+        named.close()
+print('OK  all three network modes for each renderer')
+
+# Reproduce the scanout's mmap writer. The timer is disabled during the
+# notification test, then refresh is called separately for older writers.
+with tempfile.TemporaryDirectory() as tmp:
+    session=Path(tmp)
+    path=session/'frame.live'
+    with path.open('w+b') as f, patch.dict(panel.refresh.__globals__,{'current':lambda _:session}):
+        f.truncate(32+3840*800)
+        with mmap.mmap(f.fileno(),0) as buf:
+            view=type(panel)()
+            view.timer.stop()
+            if view.live.fd is None:
+                raise SystemExit('frame not opened')
+            pixels=b'\x41\x32\x13'*(1280*800)
+            struct.pack_into('<QQQQ',buf,0,1,1,1,0)
+            buf[32:]=pixels
+            view.refresh()
+            if not view.image.isNull():
+                raise SystemExit('partially published frame shown')
+            struct.pack_into('<Q',buf,8,2)
+            os.utime(f.fileno())
+            for _ in range(50):
+                QTest.qWait(5)
+                if view.live.seq==2:
+                    break
+            gc.collect()
+            if view.image.isNull() or view.image.constBits().tobytes()!=pixels:
+                raise SystemExit('notification did not deliver an intact frame')
+            struct.pack_into('<Q',buf,8,3)
+            buf[32]=0x42
+            struct.pack_into('<Q',buf,8,4)
+            view.refresh()
+            if view.live.seq!=4 or view.image.constBits()[0]!=0x42:
+                raise SystemExit('timer fallback failed')
+            # Closing a truncated stream must detach the watch before the
+            # next valid file gets the same descriptor number.
+            f.truncate(0)
+            view.refresh()
+            if view.watched is not None or view.watcher.files() or view.live.fd is not None:
+                raise SystemExit('watch on truncated frame was not released')
+            f.truncate(32+len(pixels))
+            buf[32:]=pixels
+            struct.pack_into('<QQQQ',buf,0,2,2,1,0)
+            view.next_tick=0
+            view.refresh()
+            if view.live.seq!=2 or not view.watcher.files() or view.image.constBits().tobytes()!=pixels:
+                raise SystemExit('replacement frame was not watched')
+            (session/'finished').write_text('0\n')
+            for _ in range(2):
+                view.next_tick=0
+                view.refresh()
+                if view.watcher.files() or view.live.fd is not None or not view.image.isNull():
+                    raise SystemExit('finished session reopened its frame')
+            view.close()
+            if view.watcher.files() or view.live.fd is not None or not view.image.isNull():
+                raise SystemExit('display resources not released')
+print('OK  notified frame, torn update, RGB lifetime, timer fallback, reopen and close')

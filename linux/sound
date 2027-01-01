@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Play one PC session through PipeWire. No microphone, no recording."""
+import argparse
+import fcntl
+import os
+import stat
+import subprocess
+import sys
+import time
+sys.dont_write_bytecode=True
+from events import current
+
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('profile',nargs='?',help='active profile (default: currently displayed session)')
+a=p.parse_args()
+
+def active(d):
+    stamp=d/'tasks.log'
+    return (not d.is_symlink() and not (d/'finished').exists() and not stamp.is_symlink()
+            and stamp.is_file() and time.time()-stamp.stat().st_mtime<15)
+
+def run():
+    d=current(a.profile)
+    if not active(d):
+        sys.exit('No running PC instance')
+    name=d/'power-control'
+    if a.profile and (name.is_symlink() or not name.is_file() or
+                      name.stat().st_size>64 or name.read_text().strip()!=a.profile):
+        sys.exit('The active PC does not match the requested profile')
+    path=d/'audio.pcm'
+    if not path.exists():
+        sys.exit('This session has playback disabled. Start a PC with DM_AUDIO=1.')
+    if not stat.S_ISFIFO(path.lstat().st_mode):
+        sys.exit('Invalid playback pipe')
+    # Keep the writer end open during gaps between apps. Stop only this
+    # reader, never the PC, when the terminal or the session closes.
+    fd=os.open(path,os.O_RDWR|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK)
+    try:
+        if not stat.S_ISFIFO(os.fstat(fd).st_mode):
+            sys.exit('Playback pipe replaced')
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit('Playback is already attached')
+        os.set_blocking(fd,True)
+        cmd=['pw-cat','--playback','--raw','--rate','48000','--channels','2',
+             '--format','s16','--latency','40ms','-']
+        with subprocess.Popen(cmd,stdin=fd) as player:
+            try:
+                while active(d):
+                    try:
+                        return player.wait(timeout=.5)
+                    except subprocess.TimeoutExpired:
+                        pass
+            finally:
+                if player.poll() is None:
+                    player.terminate()
+                    try:
+                        player.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        player.kill()
+    finally:
+        os.close(fd)
+    return 0
+
+try:
+    sys.exit(run())
+except KeyboardInterrupt:
+    sys.exit(130)
+except (ValueError,OSError) as error:
+    sys.exit('Playback unavailable: '+str(error))

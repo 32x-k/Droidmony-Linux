@@ -1,3 +1,39 @@
+# Droidmony Linux x86_64
+
+[ビルドと起動](linux/README.md) · [English](README.md) · [简体中文](README.zh.md) · [使用ソフトウェアと謝辞](linux/README.md#謝辞と使用ソフトウェア)
+
+[Droidmony](https://github.com/NarYuki/Droidmony) を x86_64 Linux に移植し、MateBook Pro 向けの HarmonyOS を動かす非公式プロジェクトです。QEMU が ARM64 命令を変換し、カーネルにはホストの Linux を使います。
+
+継続的なメンテナンスは未定です。フォークを歓迎します。変更を提案する際は[参加ガイド](CONTRIBUTING.ja.md)をご覧ください。
+
+## どこまで動くか
+
+MateBook Pro のファームウェア 7.0.0.105 SP10 で、インターネットに接続せず、HUAWEI ID も使わずに初期設定を終えました。テストにはホストの CPU と仮想 LAN を使っています（`--pc native --local`）。
+
+デスクトップから設定とアプリ一覧を開けました。消灯と復帰に加え、シャットダウン後に同じプロファイルで起動し直してデスクトップに戻れることも確認しました。長時間の安定性は未確認です。
+
+**描画に関する既知の問題**
+
+デスクトップの背景は黒いままでした。ほかにも、一部の画面で表示が崩れたり、アニメーションが再生されなかったりすることがあります。
+
+既定では QEMU が ARM64 向けの描画処理も変換します。`--pc native` でホストの CPU による直接描画に切り替えられます。[AMD GPU での描画](linux/README.md#amd-radv)（`--pc igpu`）は Strix Halo 向けの実験機能で、このリポジトリのコードではまだ実機で試していません。
+
+開発には CachyOS、AMD Ryzen AI Max+ 395、メモリ約 124 GiB の環境を使っています。まだ最適化が十分でないため、動作が重くなることがあります。
+
+## 試すには
+
+[Linux でのビルドと起動](linux/README.md#準備)に沿って、ソースコードからビルドしてください。ファームウェアはご自身の責任で入手・使用してください。テストには新しいプロファイルを使い、個人情報は入力しないでください。
+
+## 移植元とライセンス
+
+2027年1月1日に x86_64 対応のためランタイムと表示ドライバーを変更しました。ランタイムを開発した [NarYuki/Droidmony](https://github.com/NarYuki/Droidmony) と、描画アダプターを開発した [HansonHe-UW/Macmony](https://github.com/HansonHe-UW/Macmony) の皆さんに感謝します。
+
+移植部分には原則として [AGPL-3.0](LICENSE) が適用されます。新しく書いた Mesa アダプターの独自部分は [MIT](linux/LICENSE-AUDIT.md#mesa-描画のライセンス) も選べます。QEMU パッチなどの条件は[ライセンス一覧](linux/LICENSE-AUDIT.md)をご覧ください。
+
+---
+
+以下は本家 Droidmony の [README](https://github.com/NarYuki/Droidmony/blob/69eb2390e1f826e44ee45b132f835c937bf48ecd/README.ja.md) をそのまま転載したものです。
+
 <p align="center">
   <img src="docs/header.svg" alt="Droidmony" width="880">
 </p>

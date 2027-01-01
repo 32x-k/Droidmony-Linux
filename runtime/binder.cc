@@ -65,8 +65,12 @@ static void buf_done(Proc*p,Buf*b){ if(b->t){ b->t->b=0; b->t=0; } release_objs(
 // ---- files ---- sent with the message's number over a datagram socket; the kernel keeps them alive on the way
 int sock_of(Proc*p,int ctx){ Local*l=loc(); if(l->sock)return l->sock; Sun2 s; int n=sname(l->pid,0,s); i64 f=sc(198,1,2|02000000,0); if(f<0)return -1; i64 hi=sc(25,f,1030,900); if(hi>=0){ sc(N_close,f); f=hi; } int big=4<<20; sc(208,f,1,8,(u64)&big,4); if(sc(200,f,(u64)&s,n)){ sc(N_close,f); return -1; } l->sock=(int)f; return l->sock; }
 struct Msgh{ u64 name; u32 nlen,p0; u64 iov,niov,ctl,cl; u32 fl,p1; }; struct Ctl{ u64 len; int lvl,ty; int fd,pad; };
+#ifdef DROIDMONY_LINUX_USER
+#include "../linux/binder_files.h"
+#else
 static bool fd_send(Proc*to,u64 id,int fd){ Sun2 s; int n=sname(to->pid,0,s); u64 iov[2]={(u64)&id,8}; Ctl c={20,1,1,fd,0}; Msgh m={(u64)&s,(u32)n,0,(u64)iov,1,(u64)&c,sizeof c,0,0}; static int out; int o=out; if(!o||loc()->sock==0){ o=sock_of(0,0); } if(o<0)return false; i64 r; do r=sc(211,o,(u64)&m,0); while(r==-EINTR); if(r!=8)say("msh binder: file to %d: error %d\n",(u64)to->pid,r); return r==8; }
 static int fd_take(u64 id){ Local*l=loc(); lock(l->fl); int got=-1; for(auto&e:l->in)if(e.id==id){ got=e.fd; e.id=0; break; } while(got<0){ u64 k=0,iov[2]={(u64)&k,8}; Ctl c={}; Msgh m={0,0,0,(u64)iov,1,(u64)&c,sizeof c,0,0}; i64 r=sc(212,l->sock,(u64)&m,0x40000040); if(r==-EINTR)continue; if(r!=8||c.len<20)break; if(k==id){ got=c.fd; break; } bool put=false; for(auto&e:l->in)if(!e.id){ e.id=k; e.fd=c.fd; put=true; break; } if(!put)sc(N_close,c.fd); } unlock(l->fl); return got; }
+#endif
 
 static void reply_dead(Txn*t,u32 e){ Thread*f=t->from; if(f){ f->stack=t->fparent; f->err=e; wake(f); } }
 static void txn_free(Txn*t){ adel(t); }
@@ -84,7 +88,13 @@ static u32 transact(Proc*p,Thread*th,const Td&d,bool reply){ Proc*to=0; Thread*t
     else if(x->type==T_HANDLE||x->type==T_WHANDLE){ Node*n; if((u32)x->h){ Ref*r=ref_h(p,(u32)x->h); if(!r||(x->type==T_HANDLE&&r->strong<=0)){ bad=BR_FAILED; break; } n=r->node; } else n=A->mgr[p->ctx]; if(!n){ bad=BR_FAILED; break; } bool s=x->type==T_HANDLE; if(n->p==to){ x->type=s?T_BINDER:T_WBINDER; x->h=n->ptr; x->cookie=n->cookie; if(s)n->strong++; else n->weak++; node_note(n); } else { Ref*r=ref_for(to,n); ref_inc(r,s); x->h=r->h; x->cookie=0; } }
     else if(x->type==T_FD){ x->cookie=((u64)t-ARENA)<<20|(__atomic_add_fetch(&A->ready,1,__ATOMIC_RELAXED)&0xffff)<<4|1; nf++; } // a drawing with many pictures has a file for each
     else { say("msh binder: %d -> %d, call %d: object %d has the unknown type %x\n",(u64)p->pid,(u64)to->pid,(u64)d.code,i,(u64)x->type); bad=BR_FAILED; break; } }
-  b->dsz=d.dsize; b->osz=bad?done*8:d.osize; b->node=node; b->t=t; if(nf&&!bad){ unlock(A->l); for(u64 i=0;i<done&&!bad;i++){ Obj*x=(Obj*)(w+of[i]); if(x->type==T_FD&&!fd_send(to,x->cookie,(int)x->h))bad=BR_FAILED; } lock(A->l); }
+  b->dsz=d.dsize; b->osz=bad?done*8:d.osize; b->node=node; b->t=t; if(nf&&!bad){ unlock(A->l);
+#ifdef DROIDMONY_LINUX_USER
+    if(!fd_batch(to,w,of,done))bad=BR_FAILED;
+#else
+    for(u64 i=0;i<done&&!bad;i++){ Obj*x=(Obj*)(w+of[i]); if(x->type==T_FD&&!fd_send(to,x->cookie,(int)x->h))bad=BR_FAILED; }
+#endif
+    lock(A->l); }
   if(!bad&&(to->dead||(node&&!node->p)))bad=BR_DEAD_REPLY; if(bad){ if(bad==BR_FAILED)say("msh binder: %d -> %d, call %d: refused at object %d of %d\n",(u64)p->pid,(u64)to->pid,(u64)d.code,done,d.osize/8); b->t=0; b->async=false; if(ow)to->freeasync+=b->size+64; buf_done(to,b); adel(t); if(reply&&bad==BR_DEAD_REPLY)in_done(th,in); unpin(to); unlock(A->l); return bad; } unpin(to);
   t->w.type=W_TXN; t->to=to; t->b=b; t->node=node; t->code=d.code; t->flags=d.flags; t->euid=ids.e; t->pid=t->rpid=p->pid; /* Linux hides the sender of a call without answer; HarmonyOS' kernel names it, and the picture service drops nameless drawings */ own(th); t->token=th->otoken?th->otoken:ids.token; t->ftoken=th->oftoken; t->nfd=nf; t->reply=reply; t->sec=ll?b->off+dz+oz:~0ul;
   if(reply){ tt->stack=in->fparent; in_done(th,in); qadd(tt->todo,&t->w); tdone(th); if(tt->waiting&&tt->procwork){} wake(tt); }
@@ -148,6 +158,12 @@ static i64 token_ioctl(u32 c,u64 a){ Local*l=loc(); Thread*th=0; if(l->p[0]){ lo
   case 7: case 8:{ Pq*q=(Pq*)a; if(q->op>=2048)return -EINVAL; lock(A->l); Perm*p=*pslot(q->token); while(p&&p->token!=q->token)p=p->nx; i64 r=p?0:(c&255)==8?-ENODATA:0; if(p){ if((c&255)==7)r=p->bits[q->op/32]>>(q->op%32)&1; else if(q->yes)p->bits[q->op/32]|=1u<<(q->op%32); else p->bits[q->op/32]&=~(1u<<(q->op%32)); } unlock(A->l); return r; } } return -ENOTTY; }
 bool binder_ioctl(u64 fd,u32 cmd,u64 arg,i64&r){ u32 ty=cmd>>8&255; if((ty=='A'||ty=='b')&&!arena_have())return false; if(ty=='A'){ u32 n=cmd&255; if(n<1||n>8)return false; r=token_ioctl(cmd,arg); return true; } if(ty!='b')return false;
   if(cmd==0x40086200||cmd==0x40046201||cmd==0x40086201||cmd==0xc0086202||cmd==0x40086203)return false;   // the same letter is used by the kernel's dma-bufs: sync, name, fences out and in
+#ifdef DROIDMONY_LINUX_USER
+  // HarmonyOS graphics buffers have additional 'b' ioctls. A collision
+  // with command 5 otherwise sets Binder max threads from the buffer name.
+  int actual=ctx_real((int)fd);
+  if(actual<0 || !loc()->p[actual])return false;
+#endif
   Local*l=loc(); int c=ctx_of(fd); if(c<0)return false; Proc*p=l->p[c]; lock(A->l); Thread*th=me(p); unlock(A->l); r=0;
   switch(cmd&255){ case 1:{ Bwr*b=(Bwr*)arg; if(b->wsize>b->wdone)r=do_write(p,th,b); if(r){ b->rdone=0; return true; } if(b->rsize>b->rdone)r=do_read(p,th,b,false); return true; }
   case 5: p->maxth=*(int*)arg; return true; case 7: case 13:{ Obj o={}; if((cmd&255)==13)memcpy(&o,(void*)arg,24); lock(A->l); if(A->mgr[c])r=-16; else { Node*n=node_get(p,o.h,o.cookie,o.flags,true); n->strong++; n->told=n->toldw=true; n->secctx=o.flags&0x1000; A->mgr[c]=n; } unlock(A->l); return true; }

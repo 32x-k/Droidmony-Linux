@@ -26,20 +26,51 @@ struct SyncInfo { char name[32]; int status; u32 flags,n,pad; u64 p; };
 static int mark(u64 seq){ return 33+(int)(seq%30); }
 static bool is_fence(int fd,u64 seq,int*status){ SyncInfo i; memset(&i,0,sizeof i); if(ioctl(fd,_IOWR('>',4,SyncInfo),&i)||fcntl(fd,11)!=mark(seq))return false; *status=i.status; return true; }
 static void reap(Disp&D){ while(D.gt!=D.gh){ Given&g=D.given[D.gt&255]; int st=0; if(D.gh-D.gt<250&&g.at+16>D.frames)return; if(is_fence(g.fd,g.seq,&st)){ if(!st&&D.gh-D.gt<250)return; close(g.fd); } D.gt++; } }
+#ifdef DROIDMONY_LINUX_DISPLAY
+// Provided by the guest libc, absent from Alpine musl headers.
+extern "C" int pthread_cond_clockwait(pthread_cond_t *, pthread_mutex_t *, clockid_t, const struct timespec *);
+// Linux software buffers are consumed synchronously. Only release the guest
+// frame after the host has copied it. Eventfd is not a Vulkan sync_file.
+static int hand(Disp&,u64){ return -1; }
+static pthread_mutex_t copy_mutex=PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t copied=PTHREAD_COND_INITIALIZER;
+
+static void display_done(Ctx&c,u64 seq){
+  pthread_mutex_lock(&copy_mutex);
+  seq_done(c,seq);
+  pthread_cond_broadcast(&copied);
+  pthread_mutex_unlock(&copy_mutex);
+}
+
+static int wait_for_copy(Ctx&c,u64 seq){
+  const u64 end=now()+2500000000ull;
+  const timespec deadline={(time_t)(end/1000000000ull),(long)(end%1000000000ull)};
+  pthread_mutex_lock(&copy_mutex);
+  int error=0;
+  // Completion may precede this wait, or refer to a different frame.
+  while(__atomic_load_n(&c.done,__ATOMIC_ACQUIRE)<seq && !error)
+    error=pthread_cond_clockwait(&copied,&copy_mutex,CLOCK_MONOTONIC,&deadline);
+  const bool complete=__atomic_load_n(&c.done,__ATOMIC_ACQUIRE)>=seq;
+  pthread_mutex_unlock(&copy_mutex);
+  return complete?OK:FAIL;
+}
+#else
+static void display_done(Ctx&c,u64 seq){ seq_done(c,seq); }
 static int hand(Disp&D,u64 seq){ reap(D);
   int fd=seq_fd(*D.c,seq); if(fd<0)return fd;
   fcntl(fd,10,mark(seq));
   D.given[D.gh++&255]={fd,seq,D.frames}; return fd; } // D.M is held
+#endif
 // The Android app shows the buffers themselves; the fences of the drawings go with them, nobody waits here. Its answers: a beat for every refresh and the number of the latest frame on the screen.
 static u64 vsync_last;
 static void put(DMsg&m,const PL&p,int fence,int*fds,int&nf){ DLayer&d=m.l[m.n++]; memset(&d,0,sizeof d); d.ino=p.nb.off; memcpy(d.dst,p.dst,16); memcpy(d.crop,p.crop,16); d.alpha=(float)p.alpha/255; d.fmt=p.nb.fmt; d.flags=p.flags|(p.blend==0||p.nb.fmt==11||p.nb.fmt==3?2:0); d.color=p.color; d.fence=-1; if(fence>=0){ d.fence=nf; fds[nf++]=fence; } }
 static void*show(void*of){ Disp&D=*(Disp*)of; pthread_mutex_lock(&D.M); for(;;){ while(D.qh==D.qt)pthread_cond_wait(&D.CV,&D.M); Frame f=D.Qf[D.qt&15]; pthread_mutex_unlock(&D.M); DMsg m; memset(&m,0,D_HEAD); m.type=D_SHOW; m.seq=f.seq; int fds[D_MAXL+1],nf=0;
   if(f.n)for(u32 i=0;i<f.n;i++){ put(m,f.l[i],f.fences[i],fds,nf); m.l[m.n-1].over=f.over[i]; } else { PL p; memset(&p,0,sizeof p); p.nb=f.nb; p.dst[2]=D.SW; p.dst[3]=D.SH; p.crop[2]=(int)f.nb.w; p.crop[3]=(int)f.nb.h; p.alpha=255; p.flags=2; put(m,p,f.fence,fds,nf); m.l[0].over=f.over[0]; }
-  if(!d_send(D.c->s,m,D_HEAD+m.n*sizeof(DLayer),fds,nf))seq_done(*D.c,f.seq); for(int i=0;i<nf;i++)close(fds[i]); pthread_mutex_lock(&D.M); D.qt++; pthread_cond_broadcast(&D.CV); } return nullptr; }
+  if(!d_send(D.c->s,m,D_HEAD+m.n*sizeof(DLayer),fds,nf))display_done(*D.c,f.seq); for(int i=0;i<nf;i++)close(fds[i]); pthread_mutex_lock(&D.M); D.qt++; pthread_cond_broadcast(&D.CV); } return nullptr; }
 // Whom the beat is told. The service keeps only the callback that was registered last, for whichever screen, and lets go of the one before (OpenHarmony: display_composer_service.cpp).
 static pthread_mutex_t VM=PTHREAD_MUTEX_INITIALIZER; static vblank_t vb; static void*vbd; static u32 vseq;
 static void tick(u64 t){ vsync_last=now(); if(!__atomic_load_n(&Ds[0].vson,__ATOMIC_RELAXED)&&!__atomic_load_n(&Ds[1].vson,__ATOMIC_RELAXED))return; pthread_mutex_lock(&VM); if(vb)vb(++vseq,t,vbd); pthread_mutex_unlock(&VM); }
-static void*answers(void*of){ Disp&D=*(Disp*)of; Ctx&c=*D.c; DMsg m; while(d_recv(c.s,m,nullptr)){ if(m.type==D_VSYNC)tick(m.seq); else if(m.type==D_DONE)seq_done(c,m.seq); } LOG(6,"screen %{public}u: the app is gone",D.id); for(;;){ seq_done(c,c.submits); usleep(100000); } return nullptr; }
+static void*answers(void*of){ Disp&D=*(Disp*)of; Ctx&c=*D.c; DMsg m; while(d_recv(c.s,m,nullptr)){ if(m.type==D_VSYNC)tick(m.seq); else if(m.type==D_DONE)display_done(c,m.seq); } LOG(6,"screen %{public}u: the app is gone",D.id); for(;;){ display_done(c,c.submits); usleep(100000); } return nullptr; }
 static void*beat(void*){ for(;;){ usleep(50000); if(now()-vsync_last>200000000ull)tick(now()); } return nullptr; } // nothing on the screen: slowly on
 static bool open_screen(Disp&D,u32*screens=nullptr){ Ctx&c=*D.c; if(c.s<0)c.s=d_connect(); if(c.s<0||!fences(c))return false; DMsg m; memset(&m,0,D_HEAD); m.type=D_DISPLAY; m.n=D.id?1:0; if(!d_send(c.s,m,D_HEAD,nullptr,0)||!d_recv(c.s,m,nullptr)||m.type!=D_HELLO)return false; D.SW=m.w; D.SH=m.h; D.HZ=m.hz; D.DPI=m.dpi; if(screens)*screens=m.n; return true; }
 static void run_screen(Disp&D){ D.started=true; pthread_t t; pthread_create(&t,0,show,&D); pthread_create(&t,0,answers,&D); LOG(4,"screen %{public}u: %{public}dx%{public}d at %{public}d Hz",D.id,D.SW,D.SH,D.HZ); }
@@ -92,7 +123,14 @@ EXPORT int PrepareDisplayLayers(u32 dev,bool&flush){ DEV; Guard g(D); D.nstack=0
 EXPORT int GetDisplayCompChange(u32 dev,Vec<u32>&ids,Vec<int>&types){ DEV; Guard g(D); u32 n=0; for(u32 i=1;i<=64;i++)n+=D.L[i].wanted_client; ids.resize(n); types.resize(n); n=0; for(u32 i=1;i<=64;i++)if(D.L[i].wanted_client){ ids.b[n]=i; types.b[n++]=CLIENT; } return OK; }
 EXPORT int Commit(u32 dev,int&fence){ DEV; fence=-1; pthread_mutex_lock(&D.M); Frame f={}; f.fence=-1; if(D.use_layer&&D.nstack){ for(u32 i=0;i<D.nstack;i++){ Layer&l=D.L[D.stack[i]]; PL&p=f.l[f.n]; if(!l.used)continue; p.nb=l.nb; p.dst[0]=l.dst.x; p.dst[1]=l.dst.y; p.dst[2]=l.dst.w; p.dst[3]=l.dst.h; p.crop[0]=l.crop.x; p.crop[1]=l.crop.y; p.crop[2]=l.crop.w?l.crop.w:(int)l.nb.w; p.crop[3]=l.crop.h?l.crop.h:(int)l.nb.h; p.alpha=l.alpha; p.blend=l.blend; p.flags=(l.type==7)|((u32)l.tr&3)<<2; p.color=l.color; f.over[f.n]=l.over; f.fences[f.n++]=l.fence; l.fence=-1; } if(f.n)f.nb=f.l[0].nb; else { pthread_mutex_unlock(&D.M); return OK; } }
   else if(D.use_layer&&D.shown&&D.L[D.shown].used&&D.L[D.shown].has){ f.nb=D.L[D.shown].nb; f.over[0]=D.L[D.shown].over; f.fence=D.L[D.shown].fence; D.L[D.shown].fence=-1; } else if(D.hasfb){ f.nb=D.fb; for(u32 i=1;i<=64;i++)if(D.L[i].used&&D.L[i].over>f.over[0])f.over[0]=D.L[i].over; f.fence=D.fbfence; D.fbfence=-1; } else { pthread_mutex_unlock(&D.M); return OK; }
-  while(D.qh-D.qt==16)pthread_cond_wait(&D.CV,&D.M); f.seq=++D.c->submits; D.Qf[D.qh++&15]=f; if(!D.frames++)LOG(5,"first frame %{public}ux%{public}u format %{public}u",f.nb.w,f.nb.h,f.nb.fmt); pthread_cond_broadcast(&D.CV); fence=hand(D,f.seq); pthread_mutex_unlock(&D.M); return OK; }
+  while(D.qh-D.qt==16)pthread_cond_wait(&D.CV,&D.M); f.seq=++D.c->submits; D.Qf[D.qh++&15]=f; if(!D.frames++)LOG(5,"first frame %{public}ux%{public}u format %{public}u",f.nb.w,f.nb.h,f.nb.fmt); pthread_cond_broadcast(&D.CV);
+#ifdef DROIDMONY_LINUX_DISPLAY
+  pthread_mutex_unlock(&D.M);
+  return wait_for_copy(*D.c,f.seq);
+#else
+  fence=hand(D,f.seq); pthread_mutex_unlock(&D.M); return OK;
+#endif
+}
 // the buffer shown before is free once the frame of the latest commit is on the screen
 EXPORT int GetDisplayReleaseFence(u32 dev,Vec<u32>&ids,Vec<int>&fds){ DEV; pthread_mutex_lock(&D.M); u32 n=0,k[64]; for(u32 i=1;i<=64;i++)if(D.L[i].used&&D.L[i].has)k[n++]=i; u64 s=D.c->submits; ids.resize(n); fds.resize(n); for(u32 i=0;i<n;i++){ ids.b[i]=k[i]; fds.b[i]=hand(D,s); } pthread_mutex_unlock(&D.M); return OK; }
 // What a monitor says of itself (EDID): HarmonyOS remembers by the serial number whether the screen extends the desktop or repeats it, and where it stands.

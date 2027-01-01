@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Start a local PC instance, internet by default. The profile is exclusive.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+profile=${1:-pc}
+seconds=${2:-900}
+if [[ $profile == --help ]]; then
+    echo 'linux/boot [PROFILE [SECONDS [arm64|native|igpu [none|local|internet]]]] (default: internet)'
+    exit 0
+fi
+if [[ $# -gt 4 ]]; then
+    echo 'Too many arguments. See linux/boot --help' >&2
+    exit 2
+fi
+case ${3:-arm64} in
+    arm64) renderer=--software ;;
+    native) renderer=--native-cpu ;;
+    igpu) renderer=--igpu ;;
+    *) echo 'Choose arm64, native or igpu' >&2; exit 2 ;;
+esac
+visibility=()
+if [[ ${DM_BATCH:-0} == 1 ]]; then visibility+=(--batch); fi
+if [[ ${DM_FAST:-0} == 1 ]]; then visibility+=(--fast); fi
+if [[ ${DM_PRIVATE:-0} == 1 ]]; then visibility+=(--private); fi
+if [[ ${DM_AUDIO:-0} == 1 ]]; then visibility+=(--audio); fi
+check='echo "guest$ uname -m"; uname -m
+echo "guest$ param get const.product.devicetype"; param get const.product.devicetype
+sleep 15
+echo "guest$ param get persist.time.timezone"; param get persist.time.timezone
+echo "guest$ param get bootevent.samgr.ready"; param get bootevent.samgr.ready
+while :; do
+    for k in huksService.ready useriam.fwkready renderservice.ready bms.main.bundles.ready account.ready launcher.ready; do
+        echo "guest$ param get bootevent.$k"
+        param get "bootevent.$k"
+    done
+    if test -e /dev/msh/net; then
+        echo "guest$ ip -4 address show dev eth0"
+        ip -4 address show dev eth0
+        echo "guest$ ip -4 route"
+        ip -4 route
+    fi
+    echo "guest$ param get bootevent.boot.completed"
+    status=$(param get bootevent.boot.completed)
+    echo "$status"
+    case "$status" in true|true" "*) break;; esac
+    sleep 10
+done'
+exec linux/run --init "${visibility[@]}" --network "${4:-internet}" --loader build/linux/loader "$renderer" --input --chip \
+    --workers "${DM_WORKERS:-4}" --timeout "$seconds" --grace 45 --profile "$profile" --inspect "$check" \
+    build/linux/stock/root /system/bin/init --second-stage 0

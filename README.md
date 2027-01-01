@@ -1,3 +1,37 @@
+# Droidmony Linux x86_64
+
+[Build and run](linux/BUILD.md) · [日本語](README.ja.md) · [简体中文](README.zh.md) · [Credits and dependencies](THIRD_PARTY.md#linux-x86_64-port)
+
+This unofficial port of [Droidmony](https://github.com/NarYuki/Droidmony) runs programs from the MateBook Pro edition of HarmonyOS on x86_64 Linux. QEMU translates ARM64 instructions. The programs use the host Linux kernel.
+
+We haven’t decided whether to maintain this port long term. Forks are welcome. See [Contributing](CONTRIBUTING.md) to propose changes.
+
+## What works
+
+With MateBook Pro firmware 7.0.0.105 SP10, we completed setup without Internet access or a HUAWEI ID. We used the x86_64 CPU renderer and isolated Ethernet (`--pc native --local`). We opened Settings and the app launcher. After shutting down, we started the same profile again and reached the desktop. We also turned the display off and back on. Long-term stability remains untested.
+
+**Known rendering issues**
+
+The desktop background stayed black during testing. Parts of the interface can also appear distorted, and some animations may not play.
+
+The default renderer runs ARM64 code under QEMU. You can run the renderer directly on the x86_64 host CPU. [AMD GPU rendering](linux/BUILD.md#experimental-amd-radv) is experimental, limited to Strix Halo and untested on hardware in this build.
+
+We develop on CachyOS with an AMD Ryzen AI Max+ 395 and about 124 GiB of RAM. Performance tuning is still in progress, so the system may feel slow.
+
+## Try it
+
+[Build the Linux port from source](linux/BUILD.md). Obtain and use the firmware at your own risk. Start with a fresh test profile. Keep personal data out of the guest.
+
+## Credits and licensing
+
+Thanks to [NarYuki/Droidmony](https://github.com/NarYuki/Droidmony) for the runtime and [HansonHe-UW/Macmony](https://github.com/HansonHe-UW/Macmony) for the rendering adapter. On 2027-01-01, this fork modified the runtime and display drivers to support x86_64 Linux.
+
+The port uses [AGPL-3.0](LICENSE) by default. You can also use the original portions of the new Mesa adapter under [MIT](THIRD_PARTY.md#linux-x86_64-port). See [licensing notes](linux/LICENSE-AUDIT.md) for the QEMU patches and other exceptions.
+
+---
+
+The following is reproduced verbatim from the [original Droidmony README](https://github.com/NarYuki/Droidmony/blob/69eb2390e1f826e44ee45b132f835c937bf48ecd/README.md).
+
 <p align="center">
   <img src="docs/header.svg" alt="Droidmony" width="880">
 </p>

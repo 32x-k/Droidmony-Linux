@@ -1,8 +1,9 @@
 # Kirin 990 (Mali-G76) notes
 
-State 2026-12-30: Droidmony starts Huawei's HarmonyOS 7 on an Honor 30 Pro (EBG-AN00, Kirin 990 5G, Mali-G76 MP16), goes through the setup guide and reaches the home screen. Touch, settings, WLAN, the browser, the camera app (photos are saved), Huawei Video, third-party HAP installs (including PiliNara and ZhihuPlus), Xiaoyi, sound playback and recording, the lock screen and the sleep/wake slider have been tested. Everyday physical rotation and other Kirin 990 models have not been tested yet.
+On 2026-12-30, testing on an Honor 30 Pro (EBG-AN00, Kirin 990 5G, Mali-G76 MP16) confirmed that Droidmony could start Huawei’s HarmonyOS 7, complete setup and reach the home screen.
+ Touch, settings, WLAN, the browser, the camera app (photos are saved), Huawei Video, third-party HAP installs (including PiliNara and ZhihuPlus), Xiaoyi, sound playback and recording, the lock screen and the sleep/wake slider have been tested. Testing did not cover rotating the phone during normal use or running Droidmony on other Kirin 990 models.
 
-The phone used: Honor 30 Pro (`EBG-AN00`, released before Honor spun off from Huawei, so `ro.product.manufacturer=HUAWEI`), HarmonyOS 4.2.0.121 (Android 12, API 31), Linux 5.10.43, kbase JM uAPI 11.38. The container's firmware is the Pura 70 Pro+ one (7.0.0.107 SP8, 6.5 GB).
+The phone used: Honor 30 Pro (`EBG-AN00`, released before Honor spun off from Huawei, so `ro.product.manufacturer=HUAWEI`), HarmonyOS 4.2.0.121 (Android 12, API 31), Linux 5.10.43, kbase JM uAPI 11.38. The container uses Pura 70 Pro+ firmware (7.0.0.107 SP8, 6.5 GB).
 
 ![HarmonyOS 7 home screen on the Honor 30 Pro](mali-kirin990-home.jpg)
 

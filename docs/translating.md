@@ -2,7 +2,7 @@
 
 [日本語](translating.ja.md) · [简体中文](translating.zh.md)
 
-Each language is one file, and a browser is enough to translate it. Nothing has to be built.
+The Android app stores each language in a separate file. You can edit it in a browser without building the app.
 
 | Language | File |
 |---|---|
@@ -18,9 +18,9 @@ Open the file on GitHub, press the pencil, change the text and send it as a pull
 
 ## Add a language
 
-1. Open the English file and copy all of it.
+1. Copy the entire English file.
 2. On GitHub choose "Add file" → "Create new file" and name it `app/src/main/res/values-XX/strings.xml`. `XX` is the language's code: `values-ko` for Korean, `values-fr` for French. With a region it is `values-pt-rBR` for Brazilian Portuguese or `values-zh-rTW` for Traditional Chinese.
-3. Paste, translate, and send it as a pull request.
+3. Paste the contents into the new file, translate the strings and open a pull request.
 
 The app then offers the language by itself. It need not be complete: leave out the lines you have not translated, and the app shows those in English.
 

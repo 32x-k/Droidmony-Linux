@@ -1,0 +1,102 @@
+Droidmony Linux port, modified 2026-12-31, notices updated 2027-01-01.
+Base QEMU d82d183997549b1c62836a19621dad1cb48fbaf5.
+See linux/LICENSE-AUDIT.md and licenses/ for notices and terms.
+  accel/tcg/cpu-exec.c (LGPL-2.1-or-later)
+  target/arm/tcg/translate-a64.c (LGPL-2.1-or-later)
+  target/arm/helper.c (GPL-2.0-or-later)
+
+diff --git a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
+--- a/accel/tcg/cpu-exec.c
++++ b/accel/tcg/cpu-exec.c
+@@ -316,6 +316,14 @@
+         return false;
+     }
+
++#if defined(CONFIG_USER_ONLY) && defined(TARGET_AARCH64)
++    /*
++     * Static A64 jumps can link to another page in linux-user. While a
++     * breakpoint exists, look up a non-chaining TB on every page, so that
++     * previously linked TBs cannot enter the breakpoint page unchecked.
++     */
++    *cflags |= CF_NO_GOTO_TB;
++#endif
+     QTAILQ_FOREACH(bp, &cpu->breakpoints, entry) {
+         /*
+          * If we have an exact pc match, trigger the breakpoint.
+diff --git a/target/arm/tcg/translate-a64.c b/target/arm/tcg/translate-a64.c
+--- a/target/arm/tcg/translate-a64.c
++++ b/target/arm/tcg/translate-a64.c
+@@ -534,6 +534,17 @@
+     if (s->ss_active) {
+         return false;
+     }
++#ifdef CONFIG_USER_ONLY
++    /*
++     * For fixed-address linux-user TBs, virtual mappings are shared by
++     * the process. Invalidation of the destination unlinks incoming
++     * jumps (tb_jmp_unlink), including those from another page. The
++     * debugger, single-stepping and -d nochain set CF_NO_GOTO_TB.
++     */
++    if (!(tb_cflags(s->base.tb) & CF_PCREL)) {
++        return !(tb_cflags(s->base.tb) & CF_NO_GOTO_TB);
++    }
++#endif
+     return translator_use_goto_tb(&s->base, dest);
+ }
+
+diff --git a/target/arm/helper.c b/target/arm/helper.c
+--- a/target/arm/helper.c
++++ b/target/arm/helper.c
+@@ -9832,9 +9832,9 @@
+     return Gran64K;
+ }
+
+-ARMVAParameters aa64_va_parameters(CPUARMState *env, uint64_t va,
+-                                   ARMMMUIdx mmu_idx, bool data,
+-                                   bool el1_is_aa32)
++static ARMVAParameters compute_va_parameters(CPUARMState *env, uint64_t va,
++                                             ARMMMUIdx mmu_idx, bool data,
++                                             bool el1_is_aa32)
+ {
+     uint64_t tcr = regime_tcr(env, mmu_idx);
+     bool epd, hpd, tsz_oob, ds, ha, hd, pie = false;
+@@ -10003,6 +10003,39 @@
+     };
+ }
+
++ARMVAParameters aa64_va_parameters(CPUARMState *env, uint64_t va,
++                                   ARMMMUIdx mmu_idx, bool data,
++                                   bool el1_is_aa32)
++{
++#if defined(CONFIG_USER_ONLY) && defined(TARGET_AARCH64)
++    /*
++     * User-mode emulates fixed EL1 translation controls and CPU features.
++     * The only address input is the region selector (bit 55). Retain the
++     * derived geometry separately for each CPU, region and access type.
++     */
++    if (likely(mmu_idx == ARMMMUIdx_Stage1_E0 && !el1_is_aa32 &&
++               !env->cp15.tcr2_el[1])) {
++        static __thread struct {
++            const CPUARMState *cpu;
++            uint64_t tcr;
++            ARMVAParameters param;
++        } slot[2][2];
++        unsigned high = extract64(va, 55, 1);
++        uint64_t tcr = env->cp15.tcr_el[1];
++
++        if (unlikely(slot[high][data].cpu != env ||
++                     slot[high][data].tcr != tcr)) {
++            slot[high][data].param =
++                compute_va_parameters(env, va, mmu_idx, data, false);
++            slot[high][data].tcr = tcr;
++            slot[high][data].cpu = env;
++        }
++        return slot[high][data].param;
++    }
++#endif
++    return compute_va_parameters(env, va, mmu_idx, data, el1_is_aa32);
++}
++
+
+ /*
+  * Return the exception level to which FP-disabled exceptions should

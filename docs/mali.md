@@ -1,6 +1,6 @@
-# Which Mali GPUs can run it
+# Mali GPU support on Android
 
-**[adamk324](https://github.com/adamk324) tested the Immortalis-G925 on a Xiaomi 15T Pro.** A Pixel 9 Pro with a Mali-G715 has also reached the setup guide, and an Honor 30 Pro (Kirin 990 5G, Mali-G76 MP16) reaches the home screen on HarmonyOS 4.2 (Linux 5.10). If you try another phone, please report how far it gets.
+**[adamk324](https://github.com/adamk324) tested the Immortalis-G925 on a Xiaomi 15T Pro.** A Pixel 9 Pro with a Mali-G715 has also reached the setup guide, and an Honor 30 Pro (Kirin 990 5G, Mali-G76 MP16) reaches the home screen on HarmonyOS 4.2 (Linux 5.10). If you test another phone, please include the last screen you reached in your report.
 
 ![HarmonyOS 7 on the Xiaomi 15T Pro: setup guide, home screen, editing it, a panel over it, settings](mali-g925.jpg)
 

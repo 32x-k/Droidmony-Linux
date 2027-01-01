@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Only the small aarch64-linux-user QEMU target is built, in a private tree.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=$PWD/build/linux
+src=$out/qemu-src
+obj=$out/qemu-build
+rev=d82d183997549b1c62836a19621dad1cb48fbaf5
+jobs=${JOBS:-8}
+case ${DM_QEMU_LTO:-1} in
+    1) lto=--enable-lto ;;
+    0) lto=--disable-lto ;;
+    *) echo 'Set DM_QEMU_LTO to 0 or 1' >&2; exit 2 ;;
+esac
+mkdir -p "$obj"
+if [[ ! -d $src/.git ]]; then
+    git clone --depth=1 --branch v11.1.4 --single-branch https://github.com/qemu/qemu.git "$src"
+fi
+if [[ $(git -C "$src" rev-parse HEAD) != "$rev" ]]; then
+    echo 'Unexpected QEMU version in build/linux/qemu-src' >&2
+    exit 1
+fi
+apply_once() {
+    local patch=$PWD/linux/$1
+    if ! git -C "$src" apply --reverse --check "$patch" 2>/dev/null; then
+        git -C "$src" apply --check "$patch"
+        git -C "$src" apply "$patch"
+    fi
+}
+apply_once qemu-aarch64.patch
+apply_once qemu-tb.patch
+apply_once qemu-speed.patch
+# Reconfigure pre-existing build directories as well as fresh checkouts.
+# Merely invoking ninja leaves a previous -O2 build unchanged.
+if [[ ! -e $obj/build.ninja || ! -f $obj/config.status ]] ||
+    ! grep -Fq -- "'-Doptimization=3'" "$obj/config.status" ||
+    ! grep -Fq -- "'$lto'" "$obj/config.status"; then
+    ( cd "$obj" && "$src/configure" --target-list=aarch64-linux-user \
+      --disable-docs --disable-system --disable-tools --disable-plugins \
+      --disable-werror --disable-guest-agent --disable-slirp --disable-capstone --disable-debug-info \
+      "$lto" -Doptimization=3 -Db_lto_threads="$jobs" )
+fi
+ninja -C "$obj" -j"$jobs" qemu-aarch64
+cmake -S linux -B "$out/guest" -G Ninja
+cmake --build "$out/guest" -j"$jobs"
+llvm-nm "$out/guest/msh" | awk '$3=="rt_entry" {print $1}' > "$out/guest/msh.entry"
+test -s "$out/guest/msh.entry"
+cc -std=c11 -O2 -Wall -Wextra -Werror -o "$out/supervise.new" linux/supervise.c
+mv "$out/supervise.new" "$out/supervise"
+clang++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -o "$out/scanout.new" linux/scanout.cc
+mv "$out/scanout.new" "$out/scanout"
+clang++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -o "$out/playback-test" linux/playback_test.cc
+clang++ -std=c++20 -O2 -DMAIN -o "$out/image" native/image.cc
+board=$out/board
+mkdir -p "$board/.fake/proc/sys" "$board/.fake/proc/dsmm" "$board/vendor/etc"
+cp overlay/cmdline "$board/.fake/proc/cmdline"
+cp overlay/vendor_etc/fstab.msh "$board/vendor/etc/"
+cp overlay/empty.cfg "$board/vendor/etc/init.msh.cfg"

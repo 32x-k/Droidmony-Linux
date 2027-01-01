@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Offline, end-to-end boot on a new test-only profile. Never click a user's PC."""
+import argparse
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode=True
+from events import current, touch, sessions
+from maintenance import collect
+from status import Live, Status, read
+
+repo=Path(__file__).resolve().parents[1]
+build=repo/'build/linux'
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--renderer',choices=('arm64','native','igpu'),default='arm64')
+parser.add_argument('--repeat',type=int,choices=(1,2),default=1,help='also reboot the same test data')
+parser.add_argument('--timeout',type=int,default=420)
+parser.add_argument('--audio',action='store_true',help='enable the playback driver, with no host speaker attached')
+parser.add_argument('--local',action='store_true',help='use the isolated virtual LAN, with no external route')
+args=parser.parse_args()
+if args.timeout<60:
+    parser.error('set a timeout of at least 60 seconds')
+
+
+def guide(pixels):
+    """Look for the blue round arrow or the wide language-selection button."""
+    def blue(x,y):
+        i=3*(x+1280*y)
+        r,g,b=pixels[i:i+3]
+        return r<68 and g<144 and b>160
+    arrow=(blue(627,738) and blue(652,738) and not blue(590,738)
+           and not blue(690,738) and not blue(640,699))
+    button=blue(575,700) and blue(697,700) and not blue(640,738)
+    return arrow,button
+
+
+def wait_for_session(folder,proc,deadline):
+    while proc.poll() is None and time.monotonic()<deadline:
+        if (folder/'session').is_file():
+            d=current(folder.name)
+            if (d/'finished').exists():  # marker from the preceding boot
+                time.sleep(.05)
+                continue
+            if (d.parent!=sessions or d.is_symlink() or
+                    read(d/'power-control').strip()!=folder.name.encode()):
+                raise RuntimeError('wrong test session')
+            return d
+        time.sleep(.05)
+    raise RuntimeError('test session did not start')
+
+
+def exercise(folder,proc,deadline,live):
+    d=wait_for_session(folder,proc,deadline)
+    print('Session',d,flush=True)
+    expected_network=b'local' if args.local else b'none'
+    if read(d/'network')!=expected_network:
+        raise RuntimeError('unexpected test network mode')
+    if (d/'audio.pcm').is_fifo()!=args.audio:
+        raise RuntimeError('unexpected playback FIFO state')
+    s=Status()
+    old=None
+    clicked=None
+    arrow_at=None
+    last_frame=0
+    log_offset=0
+    log_tail=b''
+    pixels=None
+    meter=0
+    while time.monotonic()<deadline and proc.poll() is None:
+        try:
+            frame=live.frame(d)
+        except FileNotFoundError:
+            frame=None
+        if frame is not None:
+            pixels=frame
+            last_frame=time.monotonic()
+        now=time.monotonic()
+        if now>=meter:
+            s.update(d,live.seq!=0,live.visible,now)
+            log_bytes=read(d/'kmsg',1<<20,log_offset)
+            log_offset+=len(log_bytes)
+            log_tail+=log_bytes
+            if b'Child process render_service(pid ' in log_tail:
+                raise RuntimeError('renderer terminated during boot')
+            log_tail=log_tail[-60:]
+            if s.phase!=old:
+                print(f'{s.elapsed:3d}s {s.phase} {s.percent}% '
+                      f'events={s.progress.steps}/{len(s.progress.wanted)}',flush=True)
+                old=s.phase
+            if s.phase in ('OFF','STALE','STOPPING'):
+                raise RuntimeError('lost test guest: '+s.phase)
+            meter=now+.25
+        if s.phase=='READY' and pixels is not None and s.guide:
+            arrow,button=guide(pixels)
+            if clicked is None:
+                if not arrow:
+                    arrow_at=None
+                elif arrow_at is None:
+                    arrow_at=now
+                elif now-arrow_at>4 and now-last_frame<2:
+                    if (not (folder/'session').is_file() or current(folder.name)!=d or
+                            read(d/'power-control').strip()!=folder.name.encode()):
+                        raise RuntimeError('test guest changed')
+                    clicked=time.monotonic()
+                    print('Testing welcome arrow',flush=True)
+                    touch(d,'down',640,738)
+                    time.sleep(.12)
+                    touch(d,'up')
+            elif button:
+                print(f'Arrow to language button {now-clicked:.3f}s, lost={live.lost}',flush=True)
+                services=read(d/'services.log',262144,-262144)
+                render=[line for line in services.splitlines() if b' render_service cwd=' in line]
+                if not render or (b'mesa-adapter.so' in render[-1])!=(args.renderer!='arm64'):
+                    raise RuntimeError('requested renderer not confirmed in render_service')
+                if (b'libvulkan_radeon.so' in render[-1])!=(args.renderer=='igpu'):
+                    raise RuntimeError('unexpected RADV driver state')
+                if args.local and b'inet 192.0.2.2/24' not in read(d/'inspect.log',65536,-65536):
+                    raise RuntimeError('isolated Ethernet address missing')
+                if not s.progress.up or not s.progress.wanted or s.progress.steps!=len(s.progress.wanted):
+                    raise RuntimeError('incomplete boot events')
+                return d
+            elif now-clicked>20:
+                raise RuntimeError('welcome tap did not open language selection')
+        time.sleep(.025 if clicked else .1)
+    raise RuntimeError(f'boot did not reach the language screen (rc={proc.poll()}, stage={s.phase})')
+
+
+def report_failure(folder):
+    """Keep just the graphics error and first symbolic location from the disposable PC."""
+    logs=folder/'data/log'
+    if logs.resolve()!=logs:
+        return
+    crashes=logs/'faultlog/faultlogger'
+    if crashes.resolve()==crashes:
+        for f in sorted(crashes.glob('cppcrash-render_service-*.log'))[:2]:
+            data=read(f,16384)
+            sig=re.search(rb'(?m)^Reason:Signal:(SIG[A-Z]+)',data)
+            top=re.search(rb'(?m)^#00 pc ([0-9a-f]{1,16}) [^\n(]*/([A-Za-z0-9._-]+)(?:\(([A-Za-z0-9_:+~]{1,96}))?',data)
+            if sig:
+                print('render_service',sig[1].decode(),flush=True)
+            if top:
+                print('First frame:',top[2].decode(),hex(int(top[1],16)),(top[3] or b'').decode(),flush=True)
+    errors=set()
+    for entry in read(logs/'hr-vk',32768,-32768).splitlines():
+        m=re.fullmatch(rb'[0-9]+ (create linear|image|bind|release|create device|instance result) (-[0-9]+)',entry)
+        if m:
+            errors.add((m[1].decode(),int(m[2])))
+    if errors:
+        print('Vulkan failures:',sorted(errors),flush=True)
+
+
+def run(folder,n):
+    log=build/f'{folder.name}-{n}.log'
+    # Only this test owns this temporary profile. Never target the previous
+    # boot if provisioning the next one fails before publishing its marker.
+    (folder/'session').unlink(missing_ok=True)
+    print(f'Boot {n} ({args.renderer}) log {log}',flush=True)
+    live=Live()
+    deadline=time.monotonic()+args.timeout
+    env=dict(os.environ,DM_PRIVATE='1',DM_AUDIO='1' if args.audio else '0')
+    with log.open('xb') as output, subprocess.Popen(
+            [repo/'linux/boot',folder.name,str(args.timeout),args.renderer,'local' if args.local else 'none'],
+            env=env,stdout=output,stderr=subprocess.STDOUT) as proc:
+        try:
+            d=exercise(folder,proc,deadline,live)
+        except RuntimeError:
+            report_failure(folder)
+            raise
+        finally:
+            live.close()
+            try:
+                if proc.poll() is None and (folder/'session').is_file():
+                    target=current(folder.name)
+                    if not (target/'poweroff').exists() and not (target/'finished').exists():
+                        subprocess.run([repo/'linux/stop',folder.name],timeout=10,check=True)
+                rc=proc.wait(timeout=55)
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    proc.wait(timeout=10)
+    if rc!=0 or read(d/'finished').strip()!=b'0' or b'guest init powered off' not in read(log,8192,-8192):
+        raise RuntimeError(f'unclean guest shutdown (rc={rc})')
+    if any((d/name).exists() for name in ('arena','frame.live','frame.ppm','frame.new')):
+        raise RuntimeError('persistent guest memory or frame after shutdown')
+    (folder/'session').unlink()
+    collect(build,apply=True,only={d.name})
+    if d.exists():
+        raise RuntimeError('test session not reclaimed')
+    log.unlink()
+    print('OK  guest powered off (rc 0), scratch released',flush=True)
+
+
+profiles=build/'profiles'
+profiles.mkdir(parents=True,exist_ok=True)
+def interrupted(sig,frame):
+    raise SystemExit(128+sig)
+
+signal.signal(signal.SIGTERM,interrupted)
+signal.signal(signal.SIGHUP,interrupted)
+with tempfile.TemporaryDirectory(prefix='boot-test-',dir=profiles) as path:
+    for n in range(1,args.repeat+1):
+        run(Path(path),n)

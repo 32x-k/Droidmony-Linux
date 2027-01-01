@@ -11,8 +11,32 @@ static i64 selinux(const char*q){ if(eq(q,"enforce")||eq(q,"deny_unknown")||eq(q
   if(eq(q,"access")||eq(q,"create")||eq(q,"context")){ if(*q=='c')return text("",0); char b[2100]; memset(b,' ',2048); memcpy(b+2048,"ffffffff ffffffff 0 ffffffff 1 0",33); return text(b,2081); }   // the question overwrites the start, the answer is read behind it
   if(eq(q,"load")||eq(q,"null"))return sc(N_openat,-100,(u64)"/dev/null",02000002); return -ENOENT; }
 // The command line of a HarmonyOS process as it would be without this runtime in front ("msh", "+root", the file); programs look for their own name in it.
-static i64 cmdline(const char*g){ const char*e=g+6; while(*e&&*e!='/')e++; if(!eq(e,"/cmdline")||e==g+6||(g[6]!='s'&&(g[6]<'0'||g[6]>'9')))return -ENOENT; char b[4096]; const char*o=g; char n1[48]; if(g[6]=='1'&&g[7]=='/'){ u32 p=arena_have()?A->init_pid:0,k=0; char t[12]; if(!p)return -ENOENT; while(p){ t[k++]='0'+p%10; p/=10; } memcpy(n1,"/proc/",6); int j=6; while(k)n1[j++]=t[--k]; memcpy(n1+j,"/cmdline",9); o=n1; }
-  i64 fd=sc(N_openat,-100,(u64)o,02000000); if(fd<0)return -ENOENT; i64 n=0,r; while(n<4095&&(r=sc(63,fd,(u64)b+n,4095-n))>0)n+=r; sc(N_close,fd); if(n<6||!eq(b,"msh")||b[4]!='+')return -ENOENT; int i=0; for(int z=0;i<n&&z<3;i++)if(!b[i])z++; return text(b+i,n-i); }
+static i64 cmdline(const char*g){
+#ifdef DROIDMONY_LINUX_USER
+  extern const char *guest_args;
+  extern u64 guest_arg_bytes;
+  const char *id=g+6;
+  u32 who=0;
+  while(*id>='0' && *id<='9')who=who*10+*id++-'0';
+  if(eq(id,"self/cmdline") || eq(id,"thread-self/cmdline") ||
+     (eq(id,"/cmdline") && who==mypid())){
+    if(!guest_args || guest_arg_bytes>2097152)return -ENOENT;
+    return text(guest_args,guest_arg_bytes);
+  }
+#endif
+  const char*e=g+6; while(*e&&*e!='/')e++; if(!eq(e,"/cmdline")||e==g+6||(g[6]!='s'&&(g[6]<'0'||g[6]>'9')))return -ENOENT; char b[4096]; const char*o=g; char n1[48]; if(g[6]=='1'&&g[7]=='/'){ u32 p=arena_have()?A->init_pid:0,k=0; char t[12]; if(!p)return -ENOENT; while(p){ t[k++]='0'+p%10; p/=10; } memcpy(n1,"/proc/",6); int j=6; while(k)n1[j++]=t[--k]; memcpy(n1+j,"/cmdline",9); o=n1; }
+  i64 fd=sc(N_openat,-100,(u64)o,02000000); if(fd<0)return -ENOENT; i64 n=0,r; while(n<4095&&(r=sc(63,fd,(u64)b+n,4095-n))>0)n+=r; sc(N_close,fd);
+#ifdef DROIDMONY_LINUX_USER
+  // For peers the host kernel lists the launcher before the guest image.
+  b[n]=0;
+  int skip=0;
+  if(eq(b,"/dm/qemu-aarch64")||eq(b,"qemu-aarch64"))skip=strlen(b)+1;
+  if(skip<n && eq(b+skip,"/dm/msh")){
+    for(int field=0;field<3 && skip<n;field++)skip+=strlen(b+skip)+1;
+    if(skip<n)return text(b+skip,n-skip);
+  }
+#endif
+  if(n<6||!eq(b,"msh")||b[4]!='+')return -ENOENT; int i=0; for(int z=0;i<n&&z<3;i++)if(!b[i])z++; return text(b+i,n-i); }
 // ---- importance of threads ---- HarmonyOS' kernel takes it through /proc/thread-self/sched_qos_ctrl (interface: OpenHarmony, resourceschedule_qos_manager); here it becomes a nice value.
 // A level: background, utility, default, user initiated, deadline request, user interactive, key background. render_service has -8 from its own configuration: nothing goes above it.
 static bool is_qos(const char*g){ int n=strlen(g); return n>22&&eq(g+n-15,"/sched_qos_ctrl"); }

@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Exercise GPU startup policy with fixtures only. Never enumerate real devices."""
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+sys.dont_write_bytecode=True
+import igpu
+
+rows=b"""RADV iGPU AMD Radeon 8060S Graphics (RADV STRIX_HALO), CPU-visible device-local DMA-BUF
+OK  1280x800 GPU writes visible through the composer's DMA-BUF mapping
+OK  7 DMA-BUF imports with device-local, CPU-visible, coherent memory
+OK  72 linear image layouts, including both YUV planes and allocation size
+OK  OHOS Vulkan on Strix Halo, 4096 RGBA8 pixels, disposable guest removed
+"""
+
+class Guard(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo=Path(tmp.name)
+        self.stamp=self.repo/'build/linux/stock/extracted'
+        self.stamp.parent.mkdir(parents=True)
+        self.stamp.write_bytes(b'HAD-W24 7.0.0.105\n')
+        self.mounts=self.enterContext(patch.object(igpu,'mounts',return_value=['node']))
+        self.run=self.enterContext(patch('subprocess.run'))
+        self.run.return_value.stdout=rows
+
+    def test_boot(self):
+        self.assertEqual(igpu.preflight(self.repo,True),['node'])
+        self.run.assert_called_once_with([self.repo/'linux/test-igpu','--guest'],
+            cwd=self.repo,check=True,timeout=110,stdout=subprocess.PIPE)
+        self.assertEqual(self.mounts.call_count,2)
+
+    def test_no_recursion(self):
+        self.assertEqual(igpu.preflight(self.repo,False),['node'])
+        self.run.assert_not_called()
+
+    def test_firmware(self):
+        self.stamp.write_bytes(b'unknown')
+        self.assertRaises(RuntimeError,igpu.preflight,self.repo,True)
+        self.stamp.unlink()
+        self.assertRaises(OSError,igpu.preflight,self.repo,True)
+        self.mounts.assert_not_called()
+
+    def test_incomplete(self):
+        for line in rows.splitlines():
+            self.run.return_value.stdout=rows.replace(line,b'')
+            self.assertRaises(RuntimeError,igpu.preflight,self.repo,True)
+
+    def test_partial_and_duplicate_rows(self):
+        for broken in (rows.replace(b'OK  72',b'NOT OK  72'),rows.replace(b'allocation size',b''),
+                       rows+rows,rows.replace(b'STRIX_HALO',b'OTHER')):
+            self.assertRaises(RuntimeError,igpu.check_rows,broken)
+
+    def test_device(self):
+        self.mounts.side_effect=[RuntimeError('unsupported'),['one'],['two']]
+        self.assertRaises(RuntimeError,igpu.preflight,self.repo,True)
+        self.run.assert_not_called()
+        self.assertRaises(RuntimeError,igpu.preflight,self.repo,True)
+
+    def test_probe_failure(self):
+        for error in (subprocess.CalledProcessError(1,'probe'),subprocess.TimeoutExpired('probe',110)):
+            self.run.side_effect=error
+            self.assertRaises(type(error),igpu.preflight,self.repo,True)
+
+    def test_wrong_pci(self):
+        self.assertEqual(igpu.PCI_IDS,('0x1002','0x1586'))
+        node=self.repo/'renderD128'
+        pci=node/'device'
+        pci.mkdir(parents=True)
+        with patch.object(Path,'glob',return_value=[node]):
+            for vendor,device in [('0x1002','0x0000'),('0x8086','0x1586')]:
+                (pci/'vendor').write_text(vendor)
+                (pci/'device').write_text(device)
+                self.assertRaises(RuntimeError,igpu.select_node)
+
+if __name__=='__main__':
+    unittest.main()

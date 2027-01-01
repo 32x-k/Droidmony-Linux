@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""Preview old finished sessions. No firmware, profile or running PC is removed."""
+import argparse
+from pathlib import Path
+import sys
+sys.dont_write_bytecode=True
+from maintenance import collect
+
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--apply',action='store_true',help='delete only the listed category of disposable sessions')
+a=parser.parse_args()
+try:
+    count,size=collect(Path(__file__).resolve().parents[1]/'build/linux',apply=a.apply)
+except (OSError,ValueError) as error:
+    sys.exit('Cleanup stopped: '+str(error))
+print(f'{"Removed" if a.apply else "Would remove"} {count} finished sessions ({size/2**20:.1f} MiB allocated)')

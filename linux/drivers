@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Build the userspace HDF display and playback layers. No Android NDK.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+sound_only=0
+if [[ ${1:-} == --audio-only ]]; then sound_only=1; shift; fi
+root=${1:-build/linux/stock/root}
+sdk=$(linux/sysroot)
+out=build/linux/board/vendor/lib64
+obj=build/linux/guest
+mkdir -p "$out/passthrough/indirect" "$obj"
+libs=("$root/system/lib64/chipset-pub-sdk/libhilog.so" "$root/system/lib64/libc++.so" "$root/system/lib64/libc.so")
+compile_driver() {
+    local src=$1 target=$2 part=${1##*/}
+    mkdir -p "${target%/*}"
+    clang++ --target=aarch64-linux-musl --sysroot="$sdk" \
+        -nostdinc++ -Idrivers -Iprotocol -O2 -fPIC -march=armv8.2-a -mno-outline-atomics \
+        -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics -fvisibility=hidden \
+        -fno-sized-deallocation -std=c++20 -DSYSTEM_NEW -DDROIDMONY_LINUX_DISPLAY \
+        -Wall -Wno-unused -Wno-missing-field-initializers -Wno-deprecated-volatile -c "drivers/$src.cc" -o "$obj/$part.o"
+    ld.lld -shared --no-undefined -Bsymbolic --eh-frame-hdr -z max-page-size=16384 \
+        -soname "${target##*/}" "$obj/$part.o" "${libs[@]}" -o "$target.new"
+    mv "$target.new" "$target"
+}
+if (( !sound_only )); then
+    compile_driver display/composer "$out/libdisplay_composer_vdi_impl.z.so"
+    compile_driver display/gralloc "$out/passthrough/indirect/libdisplay_buffer_vdi_impl.z.so"
+    # The PC's software board uses exactly the same client as tools/stage.sh.
+    target=build/linux/virtual-board/system/lib64/ndk/libteec.so
+    mkdir -p "${target%/*}"
+    clang --target=aarch64-linux-musl --sysroot="$sdk" \
+        -O1 -fPIC -fvisibility=hidden -Wall -Werror -mno-outline-atomics -c chip/teec.c -o "$obj/teec.o"
+    ld.lld -shared -z max-page-size=16384 -soname libteec.so --no-undefined \
+        "$obj/teec.o" "${libs[2]}" -o "$target.new"
+    mv "$target.new" "$target"
+    probe=build/linux/board-test/system/bin/dm-board-probe
+    mkdir -p "${probe%/*}"
+    clang --target=aarch64-linux-musl --sysroot="$sdk" \
+        -O2 -fPIE -march=armv8.2-a -mno-outline-atomics -Wall -Werror \
+        -c linux/board_probe.c -o "$obj/board_probe.o"
+    ld.lld -pie -dynamic-linker /system/lib/ld-musl-aarch64.so.1 -z max-page-size=16384 \
+        "$sdk/usr/lib/Scrt1.o" "$obj/board_probe.o" "$target" "${libs[2]}" -o "$probe.new"
+    mv "$probe.new" "$probe"
+fi
+compile_driver audio/audio build/linux/audio/vendor/lib64/libaudio_primary_impl.z.so
+probe=build/linux/audio-test/system/bin/dm-audio-probe
+mkdir -p "${probe%/*}"
+clang++ --target=aarch64-linux-musl --sysroot="$sdk" \
+    -nostdinc++ -Idrivers -O2 -fPIE -march=armv8.2-a -mno-outline-atomics -fno-exceptions -fno-rtti \
+    -std=c++20 -Wall -Werror -c linux/vdi_probe.cc -o "$obj/vdi_probe.o"
+ld.lld -pie -dynamic-linker /system/lib/ld-musl-aarch64.so.1 -z max-page-size=16384 \
+    "$sdk/usr/lib/Scrt1.o" "$obj/vdi_probe.o" "${libs[2]}" -o "$probe.new"
+mv "$probe.new" "$probe"
