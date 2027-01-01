@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    echo 'Usage: ./setup [--native] /path/to/firmware.zip'
+    echo 'Use a fresh checkout. --native also builds the host CPU renderer (Mesa Lavapipe).'
+}
+case ${1:-} in
+    -h|--help) usage; exit 0 ;;
+    --native) native=1; shift ;;
+    *) native=0 ;;
+esac
+if [[ $# != 1 || $1 == -* ]]; then usage >&2; exit 2; fi
+if [[ ! -f $1 || ! -r $1 ]]; then
+    echo "Cannot read firmware file: $1" >&2
+    exit 2
+fi
+zip=$(realpath -- "$1")
+cd "$(dirname -- "$0")"
+for dir in build/linux/{chip,stock,loader}; do
+    if [[ -e $dir || -L $dir ]]; then
+        echo "$dir already exists. Use ./start for an existing installation or run setup in a fresh checkout." >&2
+        exit 1
+    fi
+done
+
+linux/chip
+DM_QEMU_LTO=0 linux/build
+linux/firmware extract "$zip" build/linux/stock
+linux/firmware loader build/linux/stock/root build/linux/loader
+linux/drivers
+linux/software
+if (( native )); then
+    linux/lavapipe
+    echo 'Run ./start --pc native to use the host CPU renderer.'
+else
+    echo 'Run ./start to open the viewer.'
+fi

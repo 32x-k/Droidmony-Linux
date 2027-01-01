@@ -24,6 +24,16 @@
 
 请按照[构建与运行指南](linux/BUILD.zh.md)从源码构建。获取和使用固件的风险由你自行承担。请使用新的测试配置，不要在虚拟机中输入个人信息。
 
+安装依赖后，在新克隆的仓库根目录中执行以下命令。请将 `/path/to/firmware.zip` 替换为本地固件 ZIP 文件的路径。
+
+```sh
+./setup /path/to/firmware.zip
+./start
+```
+
+以后运行 `./start` 即可打开查看器。
+虚拟机默认连接互联网。如需仅使用虚拟局域网，请在启动命令末尾加上 `--local`。查看器打开后，在启动按钮上方选择网络模式，然后点击启动按钮。关闭查看器后，虚拟机仍会运行。请运行 `linux/stop pc` 关闭虚拟机。
+
 ## 致谢与许可
 
 感谢 [NarYuki/Droidmony](https://github.com/NarYuki/Droidmony) 提供运行时，感谢 [HansonHe-UW/Macmony](https://github.com/HansonHe-UW/Macmony) 提供渲染适配器。2027 年 1 月 1 日，本项目修改了运行时和显示驱动，以支持 x86_64 Linux。

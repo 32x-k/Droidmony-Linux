@@ -24,6 +24,16 @@ We develop on CachyOS with an AMD Ryzen AI Max+ 395 and about 124 GiB of RAM. Pe
 
 [Build the Linux port from source](linux/BUILD.md). Obtain and use the firmware at your own risk. Start with a fresh test profile. Keep personal data out of the guest.
 
+Install the dependencies, then run these commands from the root of a fresh clone. Replace `/path/to/firmware.zip` with the path to your firmware ZIP.
+
+```sh
+./setup /path/to/firmware.zip
+./start
+```
+
+To reopen the viewer, run `./start`.
+The guest connects to the Internet by default. For an isolated LAN, append `--local` to the start command. When the viewer opens, choose a network mode above the Start button, then click Start. Closing the viewer leaves the guest running. Run `linux/stop pc` to shut it down.
+
 ## Credits and licensing
 
 Thanks to [NarYuki/Droidmony](https://github.com/NarYuki/Droidmony) for the runtime and [HansonHe-UW/Macmony](https://github.com/HansonHe-UW/Macmony) for the rendering adapter. On 2027-01-01, this fork modified the runtime and display drivers to support x86_64 Linux.

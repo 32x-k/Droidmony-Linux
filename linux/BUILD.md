@@ -4,9 +4,35 @@
 
 Clone this fork into a new directory and run the commands below from its root.
 
-## Build and test
+## Prerequisites
 
 Use x86_64 Linux with unprivileged user namespaces, OverlayFS and a private procfs. We tested the build with CachyOS, bubblewrap 0.13.1, Clang/LLD 23, Python 3, PySide6 and JDK 21. Install Git, Bash, GCC, G++, GNU tar, xz, patch, bubblewrap, LLVM tools, CMake, Ninja, QEMU build dependencies, Kotlin, glslangValidator and curl. If you use the Kotlin compiler from Gradle 9.4.1, point `KOTLIN_LIB` at Gradle’s `lib` directory.
+
+## First run
+
+Choose one of the two methods below. Run the commands from the root of a fresh clone. Replace `/path/to/firmware.zip` with the path to your firmware ZIP in either example.
+
+The default setup uses the ARM64 renderer.
+
+```sh
+./setup /path/to/firmware.zip
+./start
+```
+
+For direct rendering on the host CPU, install Mesa Lavapipe before running these commands.
+
+```sh
+./setup --native /path/to/firmware.zip
+./start --pc native
+```
+
+To reopen the viewer, run `./start` for ARM64 rendering or `./start --pc native` for direct rendering on the host CPU.
+
+The guest connects to the Internet by default. For an isolated LAN, append `--local` to the start command. When the viewer opens, choose a network mode above the Start button, then click Start. Closing the viewer leaves the guest running. Run `linux/stop pc` to shut it down.
+
+If you already set up the ARM64 renderer, you can add direct rendering on the host CPU by installing Mesa Lavapipe and running `linux/lavapipe`.
+
+## Manual build and tests (skip if you used setup)
 
 The `linux/chip` command uses the compiler tools in `/usr/bin`. It downloads pinned OpenHarmony sources and libc++ headers, checks their SHA-256 hashes and builds the three virtual security chip drivers. The command won’t overwrite an existing `build/linux/chip` directory. To rebuild the drivers, use a fresh checkout.
 

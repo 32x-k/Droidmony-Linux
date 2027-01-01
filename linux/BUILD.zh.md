@@ -4,11 +4,37 @@
 
 将仓库克隆到新目录，在仓库根目录执行以下命令。
 
-## 构建与测试
+## 准备工作
 
 宿主机需要运行 x86_64 Linux，允许普通用户创建用户命名空间，并支持 OverlayFS 和独立挂载的 procfs。我们在 CachyOS 上使用 bubblewrap 0.13.1、Clang/LLD 23、Python 3、PySide6 和 JDK 21 进行了测试。
 
 请安装 Git、Bash、GCC、G++、GNU tar、xz、patch、bubblewrap、LLVM 工具、CMake、Ninja、QEMU 的构建依赖、Kotlin 编译器、glslangValidator 和 curl。如果使用 Gradle 9.4.1 自带的 Kotlin 编译器，请将 `KOTLIN_LIB` 设为 Gradle 的 `lib` 目录。
+
+## 首次运行
+
+请选择以下一种方式，在新克隆的仓库根目录中执行命令。请将示例中的 `/path/to/firmware.zip` 替换为本地固件 ZIP 文件的路径。
+
+默认使用 ARM64 渲染。
+
+```sh
+./setup /path/to/firmware.zip
+./start
+```
+
+如需使用宿主机 CPU 直接渲染，请先安装 Mesa Lavapipe，再执行以下命令。
+
+```sh
+./setup --native /path/to/firmware.zip
+./start --pc native
+```
+
+以后使用 ARM64 渲染时，运行 `./start` 即可打开查看器。使用宿主机 CPU 直接渲染时，请运行 `./start --pc native`。
+
+虚拟机默认连接互联网。如需仅使用虚拟局域网，请在启动命令末尾加上 `--local`。查看器打开后，在启动按钮上方选择网络模式，然后点击启动按钮。关闭查看器后，虚拟机仍会运行。请运行 `linux/stop pc` 关闭虚拟机。
+
+如果已按默认方式完成安装，之后只需安装 Mesa Lavapipe 并运行 `linux/lavapipe`，即可添加宿主机 CPU 直接渲染支持。
+
+## 手动构建和测试（已运行 setup 则跳过）
 
 `linux/chip` 会下载指定版本的 OpenHarmony 源码和 libc++ 头文件，校验 SHA-256 后使用 `/usr/bin` 下的编译器构建三个虚拟安全芯片驱动。该命令不会覆盖已有的 `build/linux/chip` 目录。如需重新构建，请在新目录中克隆仓库。
 
